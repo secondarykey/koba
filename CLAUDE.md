@@ -13,6 +13,27 @@ Go "services" are exposed to the frontend as strongly-typed async JS/TS function
 generated bindings. The same Go binary can also be built in **server mode** as a
 headless HTTP server (no native GUI).
 
+### Current behaviour (launcher UX)
+- **Two tabs.** `Programs` shows a shortcut grid; `Files` is an Explorer-style browser.
+- **Programs categories.** Sub-directories directly under `Programs/` are treated as
+  selectable **categories** shown in a right-side panel. The panel is collapsible and
+  **collapsed by default** (toggle in the tab bar). A category's grid shows only the
+  shortcuts (sub-dirs are categories, not grid items). `.lnk` extensions are hidden.
+- **Files navigation.** Double-clicking a sub-directory descends into it; a breadcrumb
+  trail navigates back up. Files open in their default app.
+- **Activation.** Double-click **or** keyboard `Enter` opens/launches. Launching a
+  **Program hides the window to the tray** afterwards (get out of the way); opening a
+  **File keeps the window up**.
+- **Keyboard grid.** The grid is fully keyboard-driven: arrows move the active item,
+  `Enter` runs it, `Home`/`End` jump to ends; on each list change the first item becomes
+  active and the grid takes focus.
+- **Drag & drop registration.** Dropping files onto the window registers them: `.lnk` →
+  `Programs/`, others → `Files/` (or the currently-open Files sub-dir). Duplicates error.
+- **Tray + hotkey + window.** Starts hidden in the system tray; `Ctrl+Alt+K` toggles
+  show/hide globally; the ✕ button and window-close both hide to the tray (only the
+  tray **Exit** quits). The window is **frameless**, **transparent** (desktop shows
+  through), and **always-on-top**.
+
 The Go module is still named `changeme` (the Wails template default); this is why
 frontend imports read `from "../bindings/changeme"`. Renaming the module means
 regenerating bindings.
@@ -49,16 +70,24 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `Cancel()`s the destroy and hides instead — an `atomic.Bool` lets the tray's Exit
   (`app.Quit()`) bypass the hook. Hooks run before listeners and cancelling stops the
   internal destroy listener; this is the mechanism that makes hide-on-close work.
-  A **global hotkey** (`app.GlobalShortcut.Register("Ctrl+Alt+K", …)`) reveals the
-  window from the tray even when koba is not focused; registration failure (combo
+  A **global hotkey** (`app.GlobalShortcut.Register("Ctrl+Alt+K", …)`) toggles the
+  window's visibility even when koba is not focused; registration failure (combo
   already owned by another app) is logged, not fatal. The window is **frameless**
-  (`Frameless: true`); the tab bar acts as the drag region and the frontend provides a
-  ✕ (hide-to-tray) control — see the frontend notes.
+  (`Frameless: true`), **transparent** (`BackgroundType: BackgroundTypeTransparent` +
+  clear `BackgroundColour`), and **always-on-top** (`AlwaysOnTop: true`); the tab bar
+  acts as the drag region and the frontend provides a ✕ (hide-to-tray) control — see the
+  frontend notes. `EnableFileDrop: true` plus an `OnWindowEvent(WindowFilesDropped, …)`
+  handler implements drag-and-drop registration: it reads the current tab / Files dir
+  from the drop target's `data-*` attributes (`DropTargetDetails().Attributes`), calls
+  `koba.registerDropped` per file, and emits `koba:dropresult` back to the UI.
 - `kobaservice.go` — the `KobaService` launcher, cross-platform. Exported methods
   become the frontend API: `Root() string`, `List(category) ([]Entry, error)`,
-  `Open(path) error`. Everything else (icon cache, `validatePath`, `warm`) is
-  unexported so it is **not** bound to JS. `Open` is confined to the working dir by
-  `validatePath` (path-traversal guard).
+  `Open(path) error`, `ListDir(dir) ([]Entry, error)`, `CategoryRoot(category) string`.
+  Everything else (icon cache, `warm`, `validatePath`, `registerDropped`,
+  `dropDestination`, `displayName`) is unexported so it is **not** bound to JS. `Open`
+  and `ListDir` are confined to the working dir by `validatePath` (path-traversal guard).
+  Drop routing lives in `dropDestination` (`.lnk` → `Programs/`, else the open Files dir
+  or `Files/`); `registerDropped` copies with `O_EXCL` so duplicates error.
 - `icon_windows.go` / `shell_windows.go` — Windows implementations (build tag
   `//go:build windows`). Icons come from `SHGetFileInfoW` → `GetDIBits`, rasterised to
   a PNG **data URL**; launching/opening uses `ShellExecuteW` with the `open` verb
@@ -70,11 +99,16 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   handles this).
 
 ### Frontend (React + TS + Vite)
-- `frontend/src/App.tsx` — the UI: a `Programs`/`Files` tab switcher over an icon grid.
-  Calls Go via `KobaService.List(...)` / `KobaService.Open(...)` / `KobaService.Root()`
-  (all return Promises). Each `Entry.icon` is a PNG data URL rendered directly in an
+- `frontend/src/App.tsx` — the UI: a `Programs`/`Files` tab switcher over an icon grid,
+  plus the collapsible Programs category panel, Files breadcrumbs, keyboard grid
+  navigation, and drop-error banner. Calls Go via `KobaService.ListDir(...)` /
+  `KobaService.CategoryRoot(...)` / `KobaService.Open(...)` (all return Promises) and
+  listens for the `koba:dropresult` event to refresh after a drop. The root element
+  carries `data-file-drop-target` + `data-koba-tab` / `data-koba-files-dir` so Go knows
+  where a drop landed. Each `Entry.icon` is a PNG data URL rendered directly in an
   `<img>`, with an emoji fallback when extraction failed. `frontend/public/style.css`
-  holds all styling.
+  holds all styling (translucent frosted panel over the transparent window;
+  `--wails-draggable` marks the drag region).
 - `frontend/bindings/` — **generated code, do not edit by hand.** Regenerated from the
   Go services by `wails3 generate bindings`.
 - `data-wml-*` attributes (e.g. `data-wml-openURL`) are Wails Markup Language handlers;
