@@ -1,0 +1,171 @@
+package main
+
+import (
+	"embed"
+	"log"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+)
+
+// Wails uses Go's `embed` package to embed the frontend files into the binary.
+// Any files in the frontend/dist folder will be embedded into the binary and
+// made available to the frontend.
+// See https://pkg.go.dev/embed for more information.
+
+//go:embed all:frontend/dist
+var assets embed.FS
+
+// The application icon, reused for the system-tray icon.
+//
+//go:embed build/appicon.png
+var trayIcon []byte
+
+// main is the application's entry point. It resolves the fixed working
+// directory, wires up the launcher service, and runs as a tray application:
+// the window starts hidden and is shown from the tray.
+func main() {
+	// Prototype: the working directory is fixed to <home>/Documents/Koba
+	// (i.e. C:\Users\<you>\Documents\Koba on Windows). This will become
+	// configurable later — see README.
+	home, err := os.UserHomeDir()
+	if err != nil {
+		log.Fatal(err)
+	}
+	root := filepath.Join(home, "Documents", "Koba")
+
+	koba := NewKobaService(root)
+	if err := koba.ensureDirs(); err != nil {
+		log.Fatal(err)
+	}
+	// Pre-cache file icons in the background so the first render is instant.
+	go koba.warm()
+
+	// Create a new Wails application by providing the necessary options.
+	// 'Services' exposes the launcher's exported methods to the frontend.
+	app := application.New(application.Options{
+		Name:        "koba",
+		Description: "A launcher for programs and files",
+		Services: []application.Service{
+			application.NewService(koba),
+		},
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
+		},
+		Mac: application.MacOptions{
+			// Keep running in the tray after the window is closed/hidden.
+			ApplicationShouldTerminateAfterLastWindowClosed: false,
+		},
+	})
+
+	// Create the main window, hidden by default. It is revealed from the tray.
+	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:          "koba",
+		Hidden:         true,
+		Frameless:      true, // custom title bar / drag handled in the frontend
+		EnableFileDrop: true, // register files by dragging them onto the window
+		AlwaysOnTop:    true, // keep the launcher floating above other windows
+		MinWidth:       600,
+		MinHeight:      400,
+		// Window sized to the golden ratio (1000 / 618 ≈ 1.618).
+		Width:  1000,
+		Height: 618,
+		Mac: application.MacWindow{
+			InvisibleTitleBarHeight: 50,
+			Backdrop:                application.MacBackdropTransparent,
+			TitleBar:                application.MacTitleBarHiddenInset,
+		},
+		// Transparent window: the frontend paints its own translucent backdrop
+		// so the desktop shows through. The background colour is fully clear.
+		BackgroundType:   application.BackgroundTypeTransparent,
+		BackgroundColour: application.NewRGBA(0, 0, 0, 0),
+		URL:              "/",
+	})
+
+	// showWindow reveals and focuses the window — the action for the tray's
+	// left-click and the "Show" menu item.
+	showWindow := func() { win.Show().Focus() }
+
+	// toggleWindow is the global-hotkey action: hide the window if it is
+	// currently shown, otherwise reveal it. A minimised window counts as
+	// "not shown" so the hotkey restores it rather than hiding it.
+	toggleWindow := func() {
+		if win.IsVisible() && !win.IsMinimised() {
+			win.Hide()
+		} else {
+			win.Show().Focus()
+		}
+	}
+
+	// Global hotkey: toggle the window even when koba is not the focused
+	// application. Registration can fail if another app already owns the combo,
+	// so treat that as non-fatal.
+	const showHotkey = "Ctrl+Alt+K"
+	if err := app.GlobalShortcut.Register(showHotkey, toggleWindow); err != nil {
+		log.Printf("could not register global shortcut %q: %v", showHotkey, err)
+	}
+
+	// exiting distinguishes a real quit (via the tray "Exit") from the user
+	// clicking the window's close button. On close we cancel the destroy and
+	// hide the window instead, so the app keeps living in the tray.
+	var exiting atomic.Bool
+	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if exiting.Load() {
+			return // real quit in progress: let the window close
+		}
+		e.Cancel()
+		win.Hide()
+	})
+
+	// Drag & drop: register files dropped onto the window. Routing (.lnk ->
+	// Programs, others -> Files/current folder) is decided in the service; the
+	// frontend reports the current tab and Files directory via the drop
+	// target's data-* attributes. The result is emitted back so the UI can
+	// refresh and surface duplicate errors.
+	win.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
+		ctx := e.Context()
+		var tab, filesDir string
+		if d := ctx.DropTargetDetails(); d != nil {
+			tab = d.Attributes["data-koba-tab"]
+			filesDir = d.Attributes["data-koba-files-dir"]
+		}
+
+		var added, errs []string
+		for _, f := range ctx.DroppedFiles() {
+			name, err := koba.registerDropped(f, tab, filesDir)
+			if err != nil {
+				errs = append(errs, err.Error())
+				continue
+			}
+			added = append(added, name)
+		}
+		app.Event.Emit("koba:dropresult", map[string]any{
+			"added":  added,
+			"errors": errs,
+		})
+	})
+
+	// System tray: left-click shows the window; the menu offers Show and Exit.
+	tray := app.SystemTray.New()
+	tray.SetTooltip("koba")
+	if len(trayIcon) > 0 {
+		tray.SetIcon(trayIcon)
+	}
+
+	menu := app.NewMenu()
+	menu.Add("Show  (" + showHotkey + ")").OnClick(func(*application.Context) { showWindow() })
+	menu.Add("Exit").OnClick(func(*application.Context) {
+		exiting.Store(true)
+		app.Quit()
+	})
+	tray.SetMenu(menu)
+	tray.OnClick(showWindow)
+
+	// Run the application. This blocks until the application has been exited.
+	if err := app.Run(); err != nil {
+		log.Fatal(err)
+	}
+}

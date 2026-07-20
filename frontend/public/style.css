@@ -1,0 +1,396 @@
+:root {
+  --bg: #06070f;
+  --panel: rgba(255, 255, 255, 0.04);
+  --panel-hover: rgba(255, 255, 255, 0.09);
+  --border: rgba(255, 255, 255, 0.10);
+  --text: #e7e9f3;
+  --muted: #8b90a6;
+  --accent: #6ea8ff;
+  --danger: #ff6b6b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  height: 100%;
+  margin: 0;
+}
+
+/* Frameless window: the 5px padding keeps the window edges free as resize
+   handles (content lives inside it). */
+#root {
+  width: 100vw;
+  height: 100vh;
+  padding: 5px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+/* Transparent window: keep the page base clear so the desktop shows through.
+   The .app panel supplies a translucent backdrop for the actual UI. */
+body {
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--text);
+  background: transparent;
+  overflow: hidden;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  /* Translucent frosted panel — see the desktop through it, stay legible. */
+  background:
+    radial-gradient(1200px 600px at 20% -10%, rgba(110, 168, 255, 0.10), transparent 60%),
+    radial-gradient(900px 500px at 100% 0%, rgba(160, 110, 255, 0.08), transparent 55%),
+    rgba(6, 7, 15, 0.72);
+  border-radius: 12px;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+/* Drag-over feedback: the runtime toggles this class on the drop target. */
+.app.file-drop-target-active {
+  outline: 2px dashed var(--accent);
+  outline-offset: -6px;
+}
+
+/* Drop registration errors (e.g. duplicates). */
+.drop-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 20px 0;
+  padding: 10px 12px;
+  font-size: 12px;
+  white-space: pre-line;
+  color: var(--danger);
+  background: rgba(255, 107, 107, 0.08);
+  border: 1px solid rgba(255, 107, 107, 0.3);
+  border-radius: 10px;
+}
+
+.drop-error-close {
+  margin-left: auto;
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  color: var(--danger);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.winbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+
+.winbtn:hover {
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.winbtn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Pushes the window controls to the right of the tab bar. */
+.nav-spacer {
+  flex: 1;
+  --wails-draggable: drag; /* the gap is part of the draggable title bar */
+}
+
+/* Active state for toggle-style controls (e.g. category panel toggle). */
+.winbtn.is-active {
+  color: var(--text);
+  background: var(--panel-hover);
+  border-color: rgba(110, 168, 255, 0.4);
+}
+
+/* Hide-to-tray button turns red on hover, like a native close button. */
+.hidebtn:hover {
+  color: #fff;
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+/* --- Tabs (double as the draggable title bar) --- */
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 20px 0;
+  user-select: none;
+  -webkit-user-select: none;
+  --wails-draggable: drag; /* empty areas of the bar drag the window */
+}
+
+/* Interactive controls opt out of dragging. */
+.tab,
+.winbtn {
+  --wails-draggable: no-drag;
+}
+
+.tab {
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px 9px 0 0;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+
+.tab:hover {
+  color: var(--text);
+}
+
+.tab.is-active {
+  color: var(--text);
+  background: var(--panel);
+  border-color: var(--border);
+  border-bottom-color: transparent;
+}
+
+/* --- Breadcrumbs (Files navigation) --- */
+.crumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 10px 20px 0;
+  font-size: 12px;
+}
+
+.crumb-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.crumb-sep {
+  color: var(--muted);
+  margin: 0 2px;
+}
+
+.crumb {
+  padding: 3px 6px;
+  color: var(--accent);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.crumb:hover:not(:disabled) {
+  background: var(--panel-hover);
+}
+
+.crumb:disabled {
+  color: var(--text);
+  cursor: default;
+}
+
+/* --- Content --- */
+.content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+  border-top: 1px solid var(--border);
+  margin-top: -1px;
+}
+
+/* --- Programs two-pane layout (main grid + right category list) --- */
+.programs-layout {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+}
+
+.grid-wrap {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 20px;
+}
+
+.catlist {
+  width: 200px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  padding: 16px 12px;
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.catlist-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1.2px;
+  color: var(--muted);
+  padding: 4px 8px 8px;
+}
+
+.catlist-close {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+
+.catlist-close:hover {
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.cat {
+  text-align: left;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.cat:hover {
+  background: var(--panel-hover);
+}
+
+.cat.is-active {
+  background: var(--panel);
+  border-color: rgba(110, 168, 255, 0.4);
+}
+
+.grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 12px;
+}
+
+.grid:focus,
+.grid:focus-visible {
+  outline: none; /* the active item shows selection instead of a focus ring */
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 16px 8px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+}
+
+.item:hover {
+  background: var(--panel-hover);
+  border-color: rgba(110, 168, 255, 0.4);
+}
+
+.item:active {
+  transform: scale(0.97);
+}
+
+/* Keyboard-active item: highlighted and ring, so it reads as "selected". */
+.item.is-active {
+  background: var(--panel-hover);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(110, 168, 255, 0.35);
+}
+
+.item-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+}
+
+.item-icon img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  image-rendering: -webkit-optimize-contrast;
+}
+
+.item-icon-fallback {
+  font-size: 40px;
+  line-height: 1;
+}
+
+.item-name {
+  font-size: 12px;
+  text-align: center;
+  line-height: 1.3;
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* --- States --- */
+.empty {
+  color: var(--muted);
+  text-align: center;
+  padding: 60px 20px;
+  font-size: 14px;
+}
+
+.empty .hint {
+  margin-top: 12px;
+  font-size: 12px;
+}
+
+.empty code {
+  color: var(--accent);
+  font-family: ui-monospace, "Cascadia Code", "Consolas", monospace;
+}
+
+.error {
+  color: var(--danger);
+  background: rgba(255, 107, 107, 0.08);
+  border: 1px solid rgba(255, 107, 107, 0.3);
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-size: 13px;
+}
