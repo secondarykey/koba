@@ -22,7 +22,11 @@ headless HTTP server (no native GUI).
 - **Apps categories.** Sub-directories directly under `Apps/` are treated as
   selectable **categories** shown in a right-side panel. The panel is collapsible and
   **collapsed by default**, opened by a **◀ pull-tab centred on the right edge**
-  (`.cat-handle`); it slides open (width/opacity keyframes) with the tab riding along. A category's grid shows only the
+  (`.cat-handle`); it slides open (width/opacity keyframes) with the tab riding along.
+  Inside it, only `.catlist-items` scrolls — the header keeps the `+` and the ✕
+  reachable however short the window is. That split is also what stops the panel being
+  crushed: flex children refuse to shrink below their content (`min-height: auto`), so
+  a panel that scrolled as a whole squeezed its rows into slivers instead. A category's grid shows only the
   shortcuts (sub-dirs are categories, not grid items). `.lnk` extensions are hidden.
 - **Files navigation.** Double-clicking a sub-directory descends into it; a breadcrumb
   trail navigates back up. Files open in their default app.

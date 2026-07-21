@@ -953,6 +953,10 @@ function App() {
                   ✕
                 </button>
               </div>
+              {/* The categories are the only part that scrolls: the header
+                  carries the + and the ✕, which stay reachable however short
+                  the window is. */}
+              <div className="catlist-items">
               {catItems.map((c) => (
                 <button
                   key={c.path}
@@ -976,6 +980,7 @@ function App() {
                   {c.name}
                 </button>
               ))}
+              </div>
               <p className="catlist-hint">Ctrl+↑ / ↓ to switch</p>
             </aside>
           )}

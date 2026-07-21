@@ -413,11 +413,13 @@ body {
   padding: 20px;
 }
 
+/* The panel itself does not scroll — .catlist-items does. The header carries
+   the + and the ✕, so it stays put however short the window is. */
 .catlist {
   width: 200px;
   flex-shrink: 0;
-  overflow-y: auto;
-  overflow-x: hidden;
+  min-height: 0;
+  overflow: hidden;
   padding: 16px 12px;
   border-left: 1px solid var(--border);
   display: flex;
@@ -425,6 +427,28 @@ body {
   gap: 4px;
   /* Slides open from the right edge, in step with the pull-tab. */
   animation: catlist-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* The categories, and the only part that scrolls. `min-height: 0` is what
+   allows that: a flex item's default `min-height: auto` refuses to shrink
+   below its content, so the panel's children were squeezed thinner and
+   thinner instead — at the window's smallest height the whole panel was
+   crushed into slivers rather than scrolling. */
+.catlist-items {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* Everything in the panel keeps its own height; only the list gives way. */
+.catlist-title,
+.catlist-hint,
+.cat {
+  flex-shrink: 0;
 }
 
 @keyframes catlist-in {
