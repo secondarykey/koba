@@ -21,6 +21,23 @@ const hideFallback = 500 * time.Millisecond
 // lock exists to prevent.
 const singleInstanceID = "com.secondarykey.koba"
 
+// minLauncherHeight is the shortest the launcher may be squashed to: one row of
+// the smallest icons, and nothing more. The launcher is meant to be a strip
+// over the desktop, so the floor is the point past which it would stop showing
+// items at all, not a comfortable size.
+//
+// It is the small tier added up (style.css derives the whole tile from --icon,
+// so this follows from the 32px icon):
+//
+//	tile      76 = 21 padding + 32 icon + 6 gap + 15 label + 2 border
+//	.grid-wrap 40 = 20 padding, top and bottom
+//	.tabs      54 = 34 button + 8 margin + 12 padding
+//
+// which is 170, plus a few pixels so sub-pixel rounding cannot push the one row
+// it is meant to fit into a scroll. Re-add it if the small tier or the bottom
+// bar changes shape.
+const minLauncherHeight = 176
+
 // showLabel is the tray's "Show" entry, which spells out the current hotkey —
 // the only place the combination is visible without opening Settings.
 func showLabel(hotkey string) string {
@@ -103,7 +120,7 @@ func main() {
 		EnableFileDrop: true,            // register files by dragging them onto the window
 		AlwaysOnTop:    cfg.AlwaysOnTop, // keep the launcher above other windows
 		MinWidth:       600,
-		MinHeight:      260,
+		MinHeight:      minLauncherHeight,
 		// Short and wide: tall enough for about three rows of icons, so the
 		// launcher stays a strip over the desktop rather than a full window.
 		Width:  1000,

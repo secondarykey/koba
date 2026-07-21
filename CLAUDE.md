@@ -238,7 +238,15 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   transparency setting says — that setting only changes how opaque the frontend paints
   its panel. **Always-on-top** is a genuine flag and *is* the setting
   (`AlwaysOnTop: cfg.AlwaysOnTop` at creation, `win.SetAlwaysOnTop` afterwards). It opens as a
-  short wide strip (1000×442 — roughly three rows of icons); the **bottom** tab bar acts
+  short wide strip (1000×442 — roughly three rows of icons) and can be squashed down to
+  `minLauncherHeight`, which is **one row of the smallest icons and nothing more**: the
+  launcher is a strip over the desktop, so the floor is the point past which it would
+  stop showing items at all, not a comfortable size. The constant adds the small tier
+  up from the numbers in `style.css`, so it has to be re-added if that tier or the
+  bottom bar changes shape. What was never shorter than the old 260 floor has to cope:
+  the modal scrolls itself (a centred flex child taller than its container is clipped
+  at the *top*, where the title and the input are), as does the context menu.
+  The **bottom** tab bar acts
   as the drag region and the frontend provides a ✕ (hide-to-tray) control — see the
   frontend notes. `EnableFileDrop: true` plus an `OnWindowEvent(WindowFilesDropped, …)`
   handler implements drag-and-drop registration: it reads the current tab / Files dir

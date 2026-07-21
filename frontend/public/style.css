@@ -717,12 +717,20 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 12px;
   background: rgba(0, 0, 0, 0.45);
 }
 
+/* The window can be squashed to one row of icons (minLauncherHeight in
+   main.go), which is shorter than the new-folder dialog. The modal scrolls
+   itself rather than growing past the backdrop: a centred flex child taller
+   than its container is clipped at the *top*, where the title and the input
+   are. */
 .modal {
   width: 320px;
   max-width: calc(100vw - 40px);
+  max-height: 100%;
+  overflow-y: auto;
   padding: 20px;
   background: rgba(20, 22, 34, 0.98);
   border: 1px solid var(--border);
