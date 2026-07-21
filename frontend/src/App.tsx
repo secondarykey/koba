@@ -300,6 +300,34 @@ function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // Paste-to-run (Programs): pasting text runs the active program with that
+  // text as its first argument — e.g. "copy full path" in Files, switch to
+  // Programs, paste onto an editor shortcut to open the file with it. Ignored
+  // while a rename/modal has focus, so those keep normal paste behaviour.
+  const pasteRef = useRef({ tab, entries, activeIndex, busy: false })
+  pasteRef.current = {
+    tab,
+    entries,
+    activeIndex,
+    busy: Boolean(renamePath) || Boolean(confirmDel) || newFolder,
+  }
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const st = pasteRef.current
+      if (st.tab !== 'Programs' || st.busy) return
+      const program = st.entries[st.activeIndex]
+      if (!program) return
+      const text = e.clipboardData?.getData('text')?.trim()
+      if (!text) return
+      e.preventDefault()
+      KobaService.RunWith(program.path, [text])
+        .then(() => Window.Hide())
+        .catch((err) => setError(String(err)))
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [])
+
   // Close the context menu on any outside click, scroll, or Escape.
   useEffect(() => {
     if (!menu) return

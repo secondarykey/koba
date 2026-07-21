@@ -38,6 +38,9 @@ headless HTTP server (no native GUI).
 - **Programs operations.** Categories can be switched from the keyboard (`Ctrl+↑` / `Ctrl+↓`,
   which also opens the panel). A **+** button in the tab bar adds a shortcut: it opens a
   native file picker for an `.exe` and creates a `.lnk` in the selected category.
+  **Pasting text** (`Ctrl+V`) runs the active program with the clipboard text as its
+  first argument (a window-level `paste` listener → `RunWith`), so "copy full path" in
+  Files then paste onto an editor opens that file. Suppressed while a rename/modal is up.
 - **Tray + hotkey + window.** Starts hidden in the system tray; `Ctrl+Alt+K` toggles
   show/hide globally; the ✕ button and window-close both hide to the tray (only the
   tray **Exit** quits). The window is **frameless**, **transparent** (desktop shows
