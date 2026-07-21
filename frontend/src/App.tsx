@@ -187,7 +187,13 @@ function App() {
   useEffect(() => {
     setActiveIndex(0)
     if (entries.length > 0 && !renamePath) {
-      requestAnimationFrame(() => gridRef.current?.focus())
+      requestAnimationFrame(() => {
+        // preventScroll: when the grid is taller than its container, focusing
+        // it scrolls the container to fit the grid in, which lands just past
+        // the top padding rather than at the very top.
+        gridRef.current?.focus({ preventScroll: true })
+        gridRef.current?.parentElement?.scrollTo({ top: 0 })
+      })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entries])
