@@ -26,7 +26,11 @@ headless HTTP server (no native GUI).
   Inside it, only `.catlist-items` scrolls — the header keeps the `+` and the ✕
   reachable however short the window is. That split is also what stops the panel being
   crushed: flex children refuse to shrink below their content (`min-height: auto`), so
-  a panel that scrolled as a whole squeezed its rows into slivers instead. A category's grid shows only the
+  a panel that scrolled as a whole squeezed its rows into slivers instead. The
+  `Ctrl+↑ / ↓` hint sits **inside** the scroller rather than pinned under it: a short
+  panel needs that row for a category. The selected category is scrolled into view on
+  every change, the way the grid does it for its active item — the highlight is the
+  only thing saying which category is current, and the panel scrolls. A category's grid shows only the
   shortcuts (sub-dirs are categories, not grid items). `.lnk` extensions are hidden.
 - **Files navigation.** Double-clicking a sub-directory descends into it; a breadcrumb
   trail navigates back up. Files open in their default app.

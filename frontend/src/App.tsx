@@ -537,6 +537,15 @@ function App() {
     ...appCats.map((d) => ({ name: d.name, path: d.path })),
   ]
 
+  // Keep the selected category in view, the way the grid keeps its active item
+  // there. Ctrl+↑/↓ walks the list while the panel scrolls, and the highlight
+  // is the only thing saying which category is current — off-screen, it says
+  // nothing at all.
+  const selectedCatRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    selectedCatRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [selectedCat, catsOpen, catItems.length])
+
   // Window-level keyboard shortcuts: Ctrl+Left/Right switch tab, and (on
   // Apps) Ctrl+Up/Down cycle categories, opening the panel. A ref keeps the
   // listener free of stale state.
@@ -960,6 +969,7 @@ function App() {
               {catItems.map((c) => (
                 <button
                   key={c.path}
+                  ref={selectedCat === c.path ? selectedCatRef : undefined}
                   className={`cat ${selectedCat === c.path ? 'is-active' : ''} ${dropFolder === c.path ? 'is-drop' : ''}`}
                   onClick={() => setSelectedCat(c.path)}
                   title={c.name}
@@ -980,8 +990,10 @@ function App() {
                   {c.name}
                 </button>
               ))}
-              </div>
+              {/* Inside the scroller, not pinned under it: it is a hint, and a
+                  short panel needs the row for a category more than for this. */}
               <p className="catlist-hint">Ctrl+↑ / ↓ to switch</p>
+              </div>
             </aside>
           )}
         </main>

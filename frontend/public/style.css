@@ -444,7 +444,7 @@ body {
   overflow-x: hidden;
 }
 
-/* Everything in the panel keeps its own height; only the list gives way. */
+/* Nothing in the panel gives up height to fit; the list scrolls instead. */
 .catlist-title,
 .catlist-hint,
 .cat {
