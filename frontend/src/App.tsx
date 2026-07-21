@@ -163,7 +163,7 @@ function App() {
   useEffect(() => {
     const apply = (size: string) => { document.documentElement.dataset.iconSize = size }
     KobaService.IconSize().then(apply).catch(() => {})
-    const off = Events.On('koba:iconsizechanged', (ev: { data?: string }) => {
+    const off = Events.On('koba:iconschanged', (ev: { data?: string }) => {
       if (typeof ev.data === 'string' && ev.data) apply(ev.data)
       reloadRef.current()
     })

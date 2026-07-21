@@ -15,8 +15,43 @@ const appName = "koba"
 type Config struct {
 	// Root is the working directory holding Apps/ and Files/.
 	Root string `json:"root"`
-	// IconSize is one of the IconSize* tiers below.
+	// IconSize is one of the IconSize* tiers below — how large icons are drawn.
 	IconSize string `json:"iconSize"`
+	// IconResolution is the pixel size icons are extracted at, independently of
+	// how large they are drawn; one of iconResolutions.
+	IconResolution int `json:"iconResolution"`
+}
+
+// The sizes the Windows shell actually holds artwork at (SHIL_SMALL, _LARGE,
+// _EXTRALARGE, _JUMBO). These four are the whole menu: they are separately
+// drawn images rather than one picture resampled, and asking for anything in
+// between just gets the next one up, scaled. Extraction is pinned to a tier so
+// the user is choosing real artwork, not an arbitrary number.
+var iconResolutions = []int{16, 32, 48, 256}
+
+// recommendedIconResolution is what a display tier is paired with when the user
+// changes it: the smallest artwork that is at least the drawn size, so nothing
+// is being blown up. It is only a starting point — the two settings are
+// independent and the choice can be overridden.
+func recommendedIconResolution(size string) int {
+	drawn := iconTierCSSPixels[validIconSize(size)]
+	for _, px := range iconResolutions {
+		if px >= drawn {
+			return px
+		}
+	}
+	return iconResolutions[len(iconResolutions)-1]
+}
+
+// validIconResolution snaps to a real tier, falling back to the one
+// recommended for a medium grid.
+func validIconResolution(px int) int {
+	for _, valid := range iconResolutions {
+		if px == valid {
+			return px
+		}
+	}
+	return recommendedIconResolution(IconSizeMedium)
 }
 
 // The grid's icon size, as a named tier rather than a number: the frontend has
@@ -76,7 +111,11 @@ func loadConfig() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	cfg := Config{Root: root, IconSize: IconSizeMedium}
+	cfg := Config{
+		Root:           root,
+		IconSize:       IconSizeMedium,
+		IconResolution: recommendedIconResolution(IconSizeMedium),
+	}
 
 	path, err := configPath()
 	if err != nil {
@@ -98,6 +137,7 @@ func loadConfig() (Config, error) {
 		cfg.Root = stored.Root
 	}
 	cfg.IconSize = validIconSize(stored.IconSize)
+	cfg.IconResolution = validIconResolution(stored.IconResolution)
 	return cfg, nil
 }
 

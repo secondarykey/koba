@@ -77,14 +77,25 @@ headless HTTP server (no native GUI).
   old directory**, since the point is to aim koba at a directory the user keeps, not to
   migrate their data. The backend then emits `koba:rootchanged` so the launcher window
   re-resolves its roots.
-- **Icon size.** Three tiers (`small`/`medium`/`large` = 32/48/72 CSS px), medium being
-  the ~110px tile the launcher has always drawn. The tier is one value shared by both
-  ends: `style.css` derives the entire tile from `--icon` (padding and gap are
-  `calc()`s of it, so every tier stays about square) keyed off `data-icon-size` on
-  `<html>`, and the backend extracts artwork at `tier × 2` device pixels. Changing it
-  emits `koba:iconsizechanged`, which re-styles **and re-lists** — the icons themselves
-  are re-extracted, not just rescaled. The tier tables in `config.go`, `style.css` and
-  `Settings.tsx` have to agree.
+- **Icon size** (how large icons are *drawn*). Three tiers (`small`/`medium`/`large` =
+  32/48/72 CSS px), medium being the ~110px tile the launcher has always drawn. The
+  tier is one value shared by both ends: `style.css` derives the entire tile from
+  `--icon` (padding and gap are `calc()`s of it, so every tier stays about square)
+  keyed off `data-icon-size` on `<html>`. The tier tables in `config.go`, `style.css`
+  and `Settings.tsx` have to agree.
+- **Icon resolution** (what is *extracted*), a **separate** setting. The choices are
+  16/32/48/256 — and that list is not a design decision but the shell's: those are the
+  four image lists Windows actually stores artwork in, and they hold **separately drawn
+  pictures**, not one image resampled (measured over 300 real files: 101 had four
+  distinct renderings, 163 three, 30 two, 6 one). Asking for anything in between just
+  gets the next tier up, scaled, so extraction is pinned to a tier.
+  `recommendedIconResolution` pairs a grid size with the smallest artwork at least that
+  large, and Settings pre-selects it when the grid size changes — a starting point, not
+  a coupling: `SetIconSize` never moves the resolution itself.
+- Either icon setting emits **`koba:iconschanged`**, which re-styles **and re-lists** —
+  the icons are re-extracted, not just rescaled. The extraction size is part of the
+  icon cache key, so each resolution caches separately and going back to one already
+  seen is free.
 - **Tray + hotkey + window.** Starts hidden in the system tray; `Ctrl+Alt+K` toggles
   show/hide globally; the ✕ button and window-close both hide to the tray (only the
   tray **Exit** quits). The window is **frameless**, **transparent** (desktop shows
@@ -152,7 +163,8 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
 - `kobaservice.go` — the `KobaService` launcher, cross-platform. Exported methods
   become the frontend API: `Root`, `DefaultRoot`, `SetRoot`, `PickRoot`, `CategoryRoot`,
   `List`, `ListDir`, `Open`,
-  `IconSize`, `SetIconSize`, plus the Explorer/launch operations `Rename`, `Move`, `CreateFolder`,
+  `IconSize`, `SetIconSize`, `IconResolution`, `SetIconResolution`, `IconResolutions`,
+  `RecommendedIconResolution`, plus the Explorer/launch operations `Rename`, `Move`, `CreateFolder`,
   `Delete`, `CopyToClipboard`, `CopyText`, `RunWith`, `AddShortcut`. Everything else
   (icon cache, `warm`, `rootDir`, `validatePath`, `registerDropped`, `dropDestination`,
   `migrateLegacyApps`, `displayName`, the
@@ -168,8 +180,10 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   mutex and every path is built from `rootDir()` rather than the field — reading
   `s.root` directly outside that accessor is a bug. `SetRoot` also empties the icon
   cache, since none of the cached paths are on screen any more.
-- `config.go` — the persisted `Config` (working directory + icon size tier), stored as
-  JSON under `os.UserConfigDir()/koba/config.json`, plus the `iconTierCSSPixels` table.
+- `config.go` — the persisted `Config` (working directory, icon size tier, icon
+  resolution), stored as
+  JSON under `os.UserConfigDir()/koba/config.json`, plus the `iconTierCSSPixels` and
+  `iconResolutions` tables and `recommendedIconResolution`.
   Loading is deliberately forgiving:
   a missing, unreadable, or malformed file yields the default root plus an error the
   caller logs, so a bad config can never stop the app from starting — the settings
@@ -185,10 +199,8 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   fallback so the project still compiles off Windows.
 - `icon_windows.go` / `shell_windows.go` — Windows implementations (build tag
   `//go:build windows`). Icons are rasterised to a PNG **data URL**, at the size
-  `iconPixels()` asks for — the icon-size tier times `iconPixelScale` (2), which is
-  exact on a 200% display and leaves anything denser to the browser's own upscale
-  rather than caching 3x PNGs for every item. It is part of the icon cache key, so
-  tiers cache independently and switching back and forth is free. On its own
+  `iconPixels()` asks for — the icon-resolution setting, which is always one of the
+  shell's four tiers. On its own
   `SHGetFileInfoW` only reaches `SHIL_LARGE` (32×32), so it is used just for the icon
   *index* (`SHGFI_SYSICONINDEX`) and the artwork comes from `SHGetImageList` →
   `IImageList::GetIcon` at the smallest tier that still fills the request, up to

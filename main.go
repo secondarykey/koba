@@ -96,9 +96,9 @@ func main() {
 		Title:            "koba settings",
 		Hidden:           true,
 		Width:  560,
-		// Tall enough for the whole page (measured at ~420px of content), so it
+		// Tall enough for the whole page (measured at ~590px of content), so it
 		// does not open already scrolled.
-		Height:           470,
+		Height:           620,
 		MinWidth:         420,
 		MinHeight:        260,
 		BackgroundColour: application.NewRGB(11, 13, 24),
@@ -135,10 +135,12 @@ func main() {
 		app.Event.Emit("koba:rootchanged", root)
 	}
 
-	// A new icon size means both a new tile layout and freshly extracted
-	// artwork, so the launcher window has to re-render and re-list.
-	koba.onIconSizeChanged = func(size string) {
-		app.Event.Emit("koba:iconsizechanged", size)
+	// Either icon setting means freshly extracted artwork — and a new grid size
+	// also means a new tile layout — so the launcher window re-renders and
+	// re-lists. The payload is the grid size, which is all the frontend needs
+	// to restyle; the resolution only affects what the backend hands back.
+	koba.onIconsChanged = func(size string) {
+		app.Event.Emit("koba:iconschanged", size)
 	}
 
 	// showWindow reveals and focuses the window — the action for the tray's

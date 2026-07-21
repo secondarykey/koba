@@ -44,27 +44,23 @@ type KobaService struct {
 	// working directory moves. May be nil.
 	onRootChanged func(root string)
 
-	// onIconSizeChanged is the same for the grid's icon size. May be nil.
-	onIconSizeChanged func(size string)
+	// onIconsChanged is the same for either icon setting. May be nil.
+	onIconsChanged func(size string)
 
-	mu       sync.Mutex
-	root     string            // working directory; changeable from Settings
-	iconSize string            // grid icon size tier; changeable from Settings
-	icons    map[string]string // "pixels|path" -> PNG data URL cache
+	mu             sync.Mutex
+	root           string            // working directory; changeable from Settings
+	iconSize       string            // grid icon size tier; changeable from Settings
+	iconResolution int               // extraction size in pixels; ditto
+	icons          map[string]string // "pixels|path" -> PNG data URL cache
 }
-
-// iconPixelScale is how many device pixels are extracted per CSS pixel. Two
-// covers a 200% display exactly and leaves anything denser to the browser's
-// own upscale, which is a better trade than extracting — and caching — 3x PNGs
-// for every item on the off-chance.
-const iconPixelScale = 2
 
 // NewKobaService creates the service from the stored configuration.
 func NewKobaService(cfg Config) *KobaService {
 	return &KobaService{
-		root:     cfg.Root,
-		iconSize: validIconSize(cfg.IconSize),
-		icons:    make(map[string]string),
+		root:           cfg.Root,
+		iconSize:       validIconSize(cfg.IconSize),
+		iconResolution: validIconResolution(cfg.IconResolution),
+		icons:          make(map[string]string),
 	}
 }
 
@@ -77,36 +73,81 @@ func (s *KobaService) IconSize() string {
 
 // SetIconSize changes the grid's icon size and persists it. Unrecognised names
 // fall back to medium rather than erroring, so the setting can never wedge the
-// grid at a size the frontend has no layout for.
+// grid at a size the frontend has no layout for. It does **not** touch the
+// extraction resolution: the two are independent, and Settings pairs them by
+// pre-selecting RecommendedIconResolution, which the user is free to override.
 func (s *KobaService) SetIconSize(size string) (string, error) {
 	size = validIconSize(size)
 
 	s.mu.Lock()
 	unchanged := s.iconSize == size
 	s.iconSize = size
-	// The cache is keyed by extraction size, so entries for other tiers stay
-	// valid — switching back and forth costs nothing after the first look.
 	s.mu.Unlock()
 
 	if err := s.persist(); err != nil {
 		return size, err
 	}
-	if !unchanged && s.onIconSizeChanged != nil {
-		s.onIconSizeChanged(size)
+	if !unchanged {
+		s.notifyIconsChanged()
 	}
 	return size, nil
 }
 
-// iconPixels is the extraction size, in device pixels, for the current tier.
+// IconResolution returns the pixel size icons are extracted at.
+func (s *KobaService) IconResolution() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.iconResolution
+}
+
+// IconResolutions returns the sizes the shell actually holds artwork at, for
+// the Settings picker to offer.
+func (s *KobaService) IconResolutions() []int {
+	return append([]int(nil), iconResolutions...)
+}
+
+// RecommendedIconResolution is the extraction size Settings pre-selects when
+// the grid's icon size changes.
+func (s *KobaService) RecommendedIconResolution(size string) int {
+	return recommendedIconResolution(size)
+}
+
+// SetIconResolution changes the size icons are extracted at and persists it.
+func (s *KobaService) SetIconResolution(px int) (int, error) {
+	px = validIconResolution(px)
+
+	s.mu.Lock()
+	unchanged := s.iconResolution == px
+	s.iconResolution = px
+	// The cache is keyed by extraction size, so entries for the other
+	// resolutions stay valid — going back to one already seen costs nothing.
+	s.mu.Unlock()
+
+	if err := s.persist(); err != nil {
+		return px, err
+	}
+	if !unchanged {
+		s.notifyIconsChanged()
+	}
+	return px, nil
+}
+
+func (s *KobaService) notifyIconsChanged() {
+	if s.onIconsChanged != nil {
+		s.onIconsChanged(s.IconSize())
+	}
+}
+
+// iconPixels is the size icons are extracted at.
 func (s *KobaService) iconPixels() int {
-	return iconTierCSSPixels[s.IconSize()] * iconPixelScale
+	return s.IconResolution()
 }
 
 // persist writes the whole configuration, so changing one setting never drops
 // another.
 func (s *KobaService) persist() error {
 	s.mu.Lock()
-	cfg := Config{Root: s.root, IconSize: s.iconSize}
+	cfg := Config{Root: s.root, IconSize: s.iconSize, IconResolution: s.iconResolution}
 	s.mu.Unlock()
 	return saveConfig(cfg)
 }
