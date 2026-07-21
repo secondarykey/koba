@@ -161,11 +161,6 @@ body {
   border-color: rgba(110, 168, 255, 0.4);
 }
 
-/* Refresh sits to the left of the tabs; give it a little breathing room. */
-.refresh {
-  margin-right: 4px;
-}
-
 /* Hide-to-tray button turns red on hover, like a native close button. */
 .hidebtn:hover {
   color: #fff;

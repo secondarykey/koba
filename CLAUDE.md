@@ -15,6 +15,9 @@ headless HTTP server (no native GUI).
 
 ### Current behaviour (launcher UX)
 - **Two tabs.** `Programs` shows a shortcut grid; `Files` is an Explorer-style browser.
+  There is **no refresh button**: the list reloads every time the window is revealed
+  (`reveal()`) and whenever a tab is clicked, including the already-active one — a
+  plain `setTab` to the same value would otherwise change no state and not reload.
 - **Programs categories.** Sub-directories directly under `Programs/` are treated as
   selectable **categories** shown in a right-side panel. The panel is collapsible and
   **collapsed by default** (toggle in the tab bar). A category's grid shows only the

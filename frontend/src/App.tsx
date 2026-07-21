@@ -140,13 +140,20 @@ function App() {
     return () => { off() }
   }, [reload])
 
-  const refresh = () => reload()
+  // Lets the stable window-level listeners below reload without re-subscribing.
+  const reloadRef = useRef(reload)
+  reloadRef.current = reload
 
   const selectTab = (t: Tab) => {
     if (t === 'Files') setFilesPath(filesRoot)
     if (t === 'Programs') setSelectedCat(programsRoot)
     setDropError('')
     setTab(t)
+    // Switching tab reloads through the effect, but re-clicking the tab you are
+    // already on changes no state — reload explicitly so a tab click always
+    // refreshes the list. Together with the reload on show, this replaces a
+    // manual refresh button.
+    if (t === tab) reload()
   }
 
   // How long the launch animation plays before the window hides. Long enough to
@@ -412,6 +419,9 @@ function App() {
   const reveal = useCallback(() => {
     setWinAnim('in')
     window.setTimeout(() => setWinAnim(''), WINDOW_IN_MS)
+    // The launcher is hidden most of the time, so files may have changed behind
+    // its back; refresh every time it comes up.
+    reloadRef.current()
   }, [])
 
   // Read the live value inside the stable listeners below.
@@ -567,14 +577,6 @@ function App() {
   // keeps the launcher from reading like an ordinary titled window.
   const navBar = (
     <nav className="tabs" role="tablist">
-        {/* Refresh sits apart on the left: rarely needed, and it keeps the
-            frequently-used controls grouped on the right. */}
-        <button className="winbtn refresh" onClick={refresh} aria-label="refresh" title="Refresh">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" />
-            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-          </svg>
-        </button>
         {TABS.map((t) => (
           <button
             key={t}
