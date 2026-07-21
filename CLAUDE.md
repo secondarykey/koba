@@ -56,9 +56,10 @@ headless HTTP server (no native GUI).
   whenever the listing changes. Apps keeps the old single-active behaviour — the
   helpers leave the set empty there and everything falls back to the active item.
 - **Files Explorer operations.** Right-clicking an **item** opens a context menu (Rename /
-  Copy / Copy full path / Delete / Properties — creating a folder belongs to the `+`, not
+  Cut / Paste here when something is cut / Copy / Copy full path / Delete / Properties —
+  creating a folder belongs to the `+`, not
   to a menu hanging off a file); `F2` renames the active item inline,
-  `Delete` removes it, `Alt+Enter` opens the native **properties sheet**
+  `Delete` removes the selection, `Alt+Enter` opens the native **properties sheet**
   (`ShellExecuteEx` + the `properties` verb). Delete goes to the **Recycle Bin** after an
   in-app confirmation. Items (files **and folders**) are moved by **dragging** them onto
   a folder in the grid or onto an ancestor breadcrumb, or — for destinations a drag
@@ -128,8 +129,8 @@ headless HTTP server (no native GUI).
   seen is free.
 - **Tray + hotkey + window.** Starts hidden in the system tray; `Ctrl+Alt+K` toggles
   show/hide globally; the ✕ button and window-close both hide to the tray (only the
-  tray **Exit** quits). The window is **frameless**, **transparent** (desktop shows
-  through), and **always-on-top**.
+  tray **Exit** quits). The window is **frameless**; transparency and always-on-top are
+  both on by default and both switchable in Settings.
 
 The Go module is named `koba`, which is what makes frontend imports read
 `from "../bindings/koba"` — the bindings directory is named after the module, so
@@ -182,8 +183,11 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   holds the panel at `opacity: 0` (`win-hidden`); otherwise a newly shown window paints
   one opaque frame before the entrance animation starts, which reads as a flicker. It
   is revealed by `koba:shown`, with window `focus` and any input as backstops. The close hook uses the same path. The window is **frameless**
-  (`Frameless: true`), **transparent** (`BackgroundType: BackgroundTypeTransparent` +
-  clear `BackgroundColour`), and **always-on-top** (`AlwaysOnTop: true`), and opens as a
+  (`Frameless: true`) and is **always created transparent**
+  (`BackgroundType: BackgroundTypeTransparent` + clear `BackgroundColour`) whatever the
+  transparency setting says — that setting only changes how opaque the frontend paints
+  its panel. **Always-on-top** is a genuine flag and *is* the setting
+  (`AlwaysOnTop: cfg.AlwaysOnTop` at creation, `win.SetAlwaysOnTop` afterwards). It opens as a
   short wide strip (1000×442 — roughly three rows of icons); the **bottom** tab bar acts
   as the drag region and the frontend provides a ✕ (hide-to-tray) control — see the
   frontend notes. `EnableFileDrop: true` plus an `OnWindowEvent(WindowFilesDropped, …)`
@@ -196,7 +200,8 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `IconSize`, `SetIconSize`, `IconResolution`, `SetIconResolution`, `IconResolutions`,
   `RecommendedIconResolution`, `AlwaysOnTop`, `SetAlwaysOnTop`, `Transparent`,
   `SetTransparent`, plus the Explorer/launch operations `Rename`, `Move`, `CreateFolder`,
-  `Delete`, `CopyToClipboard`, `CopyText`, `RunWith`, `AddShortcut`. `Move`, `Delete`
+  `Delete`, `CopyToClipboard`, `CopyText`, `Properties`, `RunWith`, `AddShortcut`.
+  `Move`, `Delete`
   and `CopyToClipboard` take **slices** (the Files grid is multi-select) and differ in
   how they fail: `Delete` and `CopyToClipboard` validate everything up front so a
   protected or out-of-tree path stops the whole operation, while `Move` attempts each
@@ -248,9 +253,11 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `scaleRGBA` (a box filter, downscale only) resizes. `iconForFile` locks the OS thread
   and initialises COM, since `warm` calls it off the main goroutine.
   Launching/opening uses `ShellExecuteW` with the `open` verb
-  (resolves `.lnk` targets and default file handlers). `icon_stub`/`shell_other.go`
-  (`//go:build !windows`) keep the project compiling elsewhere (icons empty, `open`/
-  `xdg-open` fallback).
+  (resolves `.lnk` targets and default file handlers). `shell_other.go`
+  (`//go:build !windows`) keeps the project compiling elsewhere — it holds the
+  non-Windows `iconForFile` (returns empty, so the UI draws its emoji fallback) next to
+  the `open`/`xdg-open` fallback. There is no `icon_other.go`: `icon_windows.go` has no
+  portable counterpart to pair with.
 - Frontend assets are embedded into the Go binary via `//go:embed all:frontend/dist`,
   so **the frontend must be built before/with the Go build** (the Task dependency graph
   handles this).
@@ -260,8 +267,11 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   selects `Settings.tsx`, anything else the launcher; the value is also written to
   `document.documentElement.dataset.window` so `style.css` (one stylesheet, both
   windows) can undo the launcher's transparent base for the opaque settings window.
-- `frontend/src/Settings.tsx` — the settings window. Keeps the edited path separate
-  from the saved one so Save can stay disabled until something actually changed.
+- `frontend/src/Settings.tsx` — the settings window: the Display/Directory pane switch,
+  and every setting held as a draft beside the value the backend is actually using, so
+  Save can stay disabled until something really differs and switching panes applies
+  nothing by itself. It opens at 560×620, which fits the taller (Display) pane without
+  scrolling — worth re-measuring when a setting is added.
 - `frontend/src/App.tsx` — the UI: an icon grid over a **bottom** `Apps`/`Files` tab
   bar (built as `navBar` and rendered last, after the content) that also carries the
   Files breadcrumbs and the window controls, plus the collapsible Apps category
