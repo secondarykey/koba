@@ -223,6 +223,12 @@ function App() {
       .catch((err) => setError(String(err)))
   }
 
+  // The Windows file-properties sheet, as Explorer's context menu offers.
+  const doProperties = (entry: Entry) => {
+    setMenu(null)
+    KobaService.Properties(entry.path).catch((err) => setError(String(err)))
+  }
+
   const doCopyPath = (entry: Entry) => {
     setMenu(null)
     KobaService.CopyText(entry.path)
@@ -257,6 +263,13 @@ function App() {
   const onGridKeyDown = (e: React.KeyboardEvent<HTMLUListElement>) => {
     if (entries.length === 0) return
     const active = entries[activeIndex]
+    // Alt+Enter opens the properties sheet, matching Explorer. Checked before
+    // plain Enter so it does not launch the item instead.
+    if (e.key === 'Enter' && e.altKey) {
+      e.preventDefault()
+      doProperties(active)
+      return
+    }
     if (e.key === 'Enter') {
       e.preventDefault()
       activate(active)
@@ -659,9 +672,13 @@ function App() {
                 <li><button className="danger" onClick={() => { const en = menu.entry!; setMenu(null); setConfirmDel(en) }}>Delete<span className="ctxkey">Del</span></button></li>
                 <li className="ctxsep" />
                 <li><button onClick={() => { setMenu(null); setNewFolderName(''); setNewFolder(true) }}>New folder</button></li>
+                <li><button onClick={() => doProperties(menu.entry!)}>Properties<span className="ctxkey">Alt+Enter</span></button></li>
               </>
             ) : (
-              <li><button onClick={() => startRename(menu.entry!)}>Rename<span className="ctxkey">F2</span></button></li>
+              <>
+                <li><button onClick={() => startRename(menu.entry!)}>Rename<span className="ctxkey">F2</span></button></li>
+                <li><button onClick={() => doProperties(menu.entry!)}>Properties<span className="ctxkey">Alt+Enter</span></button></li>
+              </>
             )
           ) : (
             <li><button onClick={() => { setMenu(null); setNewFolderName(''); setNewFolder(true) }}>New folder</button></li>

@@ -98,6 +98,14 @@ export function Open(path: string): $CancellablePromise<void> {
 }
 
 /**
+ * Properties opens the OS file-properties dialog for the item at path — the
+ * same sheet Explorer shows. The path is confined to the working directory.
+ */
+export function Properties(path: string): $CancellablePromise<void> {
+    return $Call.ByID(737618439, path);
+}
+
+/**
  * Rename renames the item at path within its own directory. The path stays
  * inside the working directory. For shortcuts the .lnk extension is hidden in
  * the UI, so it is re-appended when the user's new name omits it.

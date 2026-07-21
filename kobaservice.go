@@ -325,6 +325,18 @@ func (s *KobaService) CopyToClipboard(path string) error {
 	return setClipboardFiles([]string{path})
 }
 
+// Properties opens the OS file-properties dialog for the item at path — the
+// same sheet Explorer shows. The path is confined to the working directory.
+func (s *KobaService) Properties(path string) error {
+	if err := s.validatePath(path); err != nil {
+		return err
+	}
+	if err := showProperties(path); err != nil {
+		return fmt.Errorf("properties %s: %w", filepath.Base(path), err)
+	}
+	return nil
+}
+
 // CopyText puts text on the clipboard (used for "copy full path").
 func (s *KobaService) CopyText(text string) error {
 	return setClipboardText(text)

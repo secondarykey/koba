@@ -38,9 +38,11 @@ headless HTTP server (no native GUI).
   Dropping files **onto a specific Program item** instead runs that program with the
   dropped files as arguments (then hides), via a per-item `data-koba-program` drop target.
 - **Files Explorer operations.** Right-click opens a context menu (Rename / Copy / Copy
-  full path / Delete / New folder); `F2` renames the active item inline, `Delete` removes
-  it. Delete goes to the **Recycle Bin** after an in-app confirmation. Items are moved by
-  **dragging** them onto a folder in the grid or onto an ancestor breadcrumb.
+  full path / Delete / New folder / Properties); `F2` renames the active item inline,
+  `Delete` removes it, `Alt+Enter` opens the native **properties sheet**
+  (`ShellExecuteEx` + the `properties` verb). Delete goes to the **Recycle Bin** after an
+  in-app confirmation. Items are moved by **dragging** them onto a folder in the grid or
+  onto an ancestor breadcrumb.
 - **Programs operations.** Categories can be switched from the keyboard (`Ctrl+↑` / `Ctrl+↓`,
   which also opens the panel). A **+** button in the tab bar adds a shortcut: it opens a
   native file picker for an `.exe` and creates a `.lnk` in the selected category.

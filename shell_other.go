@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os/exec"
 	"runtime"
 )
@@ -24,6 +25,12 @@ func openPath(path string) error {
 // executes it directly (koba targets Windows in practice).
 func runWith(path string, args []string) error {
 	return exec.Command(path, args...).Start()
+}
+
+// showProperties opens the Windows file properties dialog; there is no
+// equivalent elsewhere.
+func showProperties(string) error {
+	return fmt.Errorf("properties are only available on Windows")
 }
 
 // iconForFile has no cross-platform implementation; the UI shows a placeholder.
