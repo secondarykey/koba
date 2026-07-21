@@ -65,7 +65,9 @@ function App() {
   const [dropFolder, setDropFolder] = useState<string>('')     // folder highlighted as drop target
   const [toast, setToast] = useState<string>('')               // transient status (e.g. "Copied")
   const [launching, setLaunching] = useState<string>('')       // path of the item playing the launch effect
-  const [winAnim, setWinAnim] = useState<'' | 'in' | 'out'>('') // window show/hide transition
+  // Window show/hide transition. Starts 'hidden' because the window itself
+  // opens hidden — see the show/hide effect below.
+  const [winAnim, setWinAnim] = useState<'' | 'in' | 'out' | 'hidden'>('hidden')
 
   const gridRef = useRef<HTMLUListElement | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
@@ -162,7 +164,11 @@ function App() {
       .then(() => {
         // Let the animation finish (minus however long the launch itself took).
         const rest = Math.max(0, LAUNCH_MS - (Date.now() - started))
-        window.setTimeout(() => { Window.Hide(); setLaunching('') }, rest)
+        window.setTimeout(() => {
+          Window.Hide()
+          setLaunching('')
+          setWinAnim('hidden') // stay transparent until shown again
+        }, rest)
       })
       .catch((err) => { setLaunching(''); setError(String(err)) })
   }
@@ -395,19 +401,46 @@ function App() {
   // "koba:shown" so we can play the entrance; to hide it emits "koba:hiderequest"
   // instead of hiding directly, letting the exit animation finish before we call
   // Window.Hide() ourselves (Go hides anyway if we never do).
+  // While the window is hidden the panel stays transparent ('hidden'), so a
+  // freshly shown window cannot paint a frame at full opacity before the
+  // entrance animation starts — that one frame is what read as a flicker.
   const hideWithEffect = useCallback(() => {
     setWinAnim('out')
-    window.setTimeout(() => { Window.Hide(); setWinAnim('') }, WINDOW_OUT_MS)
+    window.setTimeout(() => { Window.Hide(); setWinAnim('hidden') }, WINDOW_OUT_MS)
   }, [])
 
+  const reveal = useCallback(() => {
+    setWinAnim('in')
+    window.setTimeout(() => setWinAnim(''), WINDOW_IN_MS)
+  }, [])
+
+  // Read the live value inside the stable listeners below.
+  const winAnimRef = useRef(winAnim)
+  winAnimRef.current = winAnim
+
   useEffect(() => {
-    const offShown = Events.On('koba:shown', () => {
-      setWinAnim('in')
-      window.setTimeout(() => setWinAnim(''), WINDOW_IN_MS)
-    })
+    const offShown = Events.On('koba:shown', reveal)
     const offHide = Events.On('koba:hiderequest', () => hideWithEffect())
-    return () => { offShown(); offHide() }
-  }, [hideWithEffect])
+
+    // Backstops for revealing. The window is shown with Focus(), so 'focus' is
+    // a reliable second signal if the event is missed; any input is a last
+    // resort, so the panel can never stay stuck invisible.
+    const revealIfHidden = () => { if (winAnimRef.current === 'hidden') reveal() }
+    window.addEventListener('focus', revealIfHidden)
+    window.addEventListener('keydown', revealIfHidden)
+    window.addEventListener('mousemove', revealIfHidden)
+
+    // The window starts hidden, but if this page loads while it is already up
+    // (dev reload, or the very first show) there is nothing to wait for.
+    if (document.hasFocus()) reveal()
+
+    return () => {
+      offShown(); offHide()
+      window.removeEventListener('focus', revealIfHidden)
+      window.removeEventListener('keydown', revealIfHidden)
+      window.removeEventListener('mousemove', revealIfHidden)
+    }
+  }, [hideWithEffect, reveal])
 
   // Close the context menu on any outside click, scroll, or Escape.
   useEffect(() => {

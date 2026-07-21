@@ -98,7 +98,10 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   play its entrance, and `hideWindow` emits `koba:hiderequest` *instead of* hiding —
   the frontend animates and then calls `Window.Hide()` itself. A `time.AfterFunc`
   fallback (`hideFallback`, 500 ms) hides the window regardless if the webview never
-  responds, so the hotkey can't get stuck. The close hook uses the same path. The window is **frameless**
+  responds, so the hotkey can't get stuck. Whenever the window is hidden the frontend
+  holds the panel at `opacity: 0` (`win-hidden`); otherwise a newly shown window paints
+  one opaque frame before the entrance animation starts, which reads as a flicker. It
+  is revealed by `koba:shown`, with window `focus` and any input as backstops. The close hook uses the same path. The window is **frameless**
   (`Frameless: true`), **transparent** (`BackgroundType: BackgroundTypeTransparent` +
   clear `BackgroundColour`), and **always-on-top** (`AlwaysOnTop: true`), and opens as a
   short wide strip (1000×442 — roughly three rows of icons); the **bottom** tab bar acts

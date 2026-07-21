@@ -645,6 +645,12 @@ body {
    The native window is transparent, so animating the panel reads as the
    launcher itself expanding into place and collapsing away. Durations must
    match WINDOW_IN_MS / WINDOW_OUT_MS in App.tsx. */
+/* Held while the native window is hidden, so showing it can never paint a
+   fully-opaque frame before the entrance animation takes over. */
+.app.win-hidden {
+  opacity: 0;
+}
+
 .app.win-in {
   animation: window-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
   transform-origin: center;
