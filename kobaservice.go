@@ -27,9 +27,14 @@ type Entry struct {
 }
 
 // KobaService is the launcher backend exposed to the frontend. Only the
-// exported methods (Root, List, Open) are reachable from JS/TS.
+// exported methods (Root, List, Open, ...) are reachable from JS/TS.
 type KobaService struct {
 	root string
+
+	// pickExe prompts the user for an executable and returns its path (empty
+	// when cancelled). Injected from main so the service stays free of the GUI
+	// toolkit and the non-Windows build. May be nil in headless/server mode.
+	pickExe func() (string, error)
 
 	mu    sync.Mutex
 	icons map[string]string // path -> PNG data URL cache
@@ -215,6 +220,166 @@ func (s *KobaService) Open(path string) error {
 	return nil
 }
 
+// Rename renames the item at path within its own directory. The path stays
+// inside the working directory. For shortcuts the .lnk extension is hidden in
+// the UI, so it is re-appended when the user's new name omits it.
+func (s *KobaService) Rename(path, newName string) error {
+	if err := s.validatePath(path); err != nil {
+		return err
+	}
+	newName = strings.TrimSpace(newName)
+	if err := validName(newName); err != nil {
+		return err
+	}
+	if strings.EqualFold(filepath.Ext(path), ".lnk") && !strings.EqualFold(filepath.Ext(newName), ".lnk") {
+		newName += ".lnk"
+	}
+	dest := filepath.Join(filepath.Dir(path), newName)
+	if err := s.validatePath(dest); err != nil {
+		return err
+	}
+	if _, err := os.Stat(dest); err == nil {
+		return fmt.Errorf("%s already exists", newName)
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return os.Rename(path, dest)
+}
+
+// Move moves the item at srcPath into destDir. Both stay inside the working
+// directory. Moving an item onto its current location, or a folder into its own
+// subtree, is rejected, as is a name collision at the destination.
+func (s *KobaService) Move(srcPath, destDir string) error {
+	if err := s.validatePath(srcPath); err != nil {
+		return err
+	}
+	if err := s.validatePath(destDir); err != nil {
+		return err
+	}
+	info, err := os.Stat(destDir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("destination is not a folder")
+	}
+
+	dest := filepath.Join(destDir, filepath.Base(srcPath))
+	if pathsEqual(dest, srcPath) {
+		return fmt.Errorf("%s is already here", filepath.Base(srcPath))
+	}
+	if isSubPath(srcPath, destDir) {
+		return fmt.Errorf("cannot move a folder into itself")
+	}
+	if _, err := os.Stat(dest); err == nil {
+		return fmt.Errorf("%s already exists", filepath.Base(dest))
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return os.Rename(srcPath, dest)
+}
+
+// CreateFolder creates a new sub-folder named name inside parentDir and returns
+// its absolute path. parentDir stays inside the working directory.
+func (s *KobaService) CreateFolder(parentDir, name string) (string, error) {
+	if err := s.validatePath(parentDir); err != nil {
+		return "", err
+	}
+	name = strings.TrimSpace(name)
+	if err := validName(name); err != nil {
+		return "", err
+	}
+	dest := filepath.Join(parentDir, name)
+	if _, err := os.Stat(dest); err == nil {
+		return "", fmt.Errorf("%s already exists", name)
+	} else if !os.IsNotExist(err) {
+		return "", err
+	}
+	if err := os.Mkdir(dest, 0o755); err != nil {
+		return "", err
+	}
+	return dest, nil
+}
+
+// Delete sends the item at path to the Recycle Bin. The working root and the two
+// category roots are protected from deletion. The frontend confirms first.
+func (s *KobaService) Delete(path string) error {
+	if err := s.validatePath(path); err != nil {
+		return err
+	}
+	if s.isProtected(path) {
+		return fmt.Errorf("%s cannot be deleted", filepath.Base(path))
+	}
+	if err := deleteToRecycleBin(path); err != nil {
+		return fmt.Errorf("delete %s: %w", filepath.Base(path), err)
+	}
+	return nil
+}
+
+// CopyToClipboard puts the file at path on the clipboard as a file (CF_HDROP),
+// so it can be pasted into Explorer.
+func (s *KobaService) CopyToClipboard(path string) error {
+	if err := s.validatePath(path); err != nil {
+		return err
+	}
+	return setClipboardFiles([]string{path})
+}
+
+// CopyText puts text on the clipboard (used for "copy full path").
+func (s *KobaService) CopyText(text string) error {
+	return setClipboardText(text)
+}
+
+// RunWith launches the program at programPath (a Program shortcut) passing
+// argPaths as command-line arguments — used to run a program against files
+// dropped onto it. programPath is confined to the working directory; the
+// arguments are external files and are not.
+func (s *KobaService) RunWith(programPath string, argPaths []string) error {
+	if err := s.validatePath(programPath); err != nil {
+		return err
+	}
+	if err := runWith(programPath, argPaths); err != nil {
+		return fmt.Errorf("run %s: %w", filepath.Base(programPath), err)
+	}
+	return nil
+}
+
+// AddShortcut prompts for an executable and creates a .lnk pointing at it inside
+// destDir (a Programs directory). It returns the created shortcut's display name,
+// or "" if the user cancelled. destDir stays inside the working directory.
+func (s *KobaService) AddShortcut(destDir string) (string, error) {
+	if err := s.validatePath(destDir); err != nil {
+		return "", err
+	}
+	if s.pickExe == nil {
+		return "", fmt.Errorf("choosing a program is not available")
+	}
+	target, err := s.pickExe()
+	if err != nil {
+		return "", err
+	}
+	if target == "" {
+		return "", nil // cancelled
+	}
+	base := strings.TrimSuffix(filepath.Base(target), filepath.Ext(target))
+	link := uniquePath(filepath.Join(destDir, base+".lnk"))
+	if err := createShortcut(link, target); err != nil {
+		return "", err
+	}
+	return displayName(filepath.Base(link)), nil
+}
+
+// isProtected reports whether path is the working root or one of the two fixed
+// category roots, none of which may be deleted.
+func (s *KobaService) isProtected(path string) bool {
+	for _, p := range []string{s.root, filepath.Join(s.root, categoryPrograms), filepath.Join(s.root, categoryFiles)} {
+		if pathsEqual(path, p) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *KobaService) categoryDir(category string) (string, error) {
 	switch category {
 	case categoryPrograms, categoryFiles:
@@ -260,6 +425,51 @@ func (s *KobaService) icon(path string) string {
 	s.icons[path] = data
 	s.mu.Unlock()
 	return data
+}
+
+// validName rejects empty names and names containing characters that are
+// illegal in Windows file names.
+func validName(name string) error {
+	if name == "" {
+		return fmt.Errorf("name is empty")
+	}
+	if strings.ContainsAny(name, `\/:*?"<>|`) {
+		return fmt.Errorf(`a name cannot contain \ / : * ? " < > |`)
+	}
+	return nil
+}
+
+// uniquePath returns path unchanged if nothing exists there, otherwise it
+// appends " (2)", " (3)", ... before the extension until the name is free.
+func uniquePath(path string) string {
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		return path
+	}
+	dir := filepath.Dir(path)
+	ext := filepath.Ext(path)
+	base := strings.TrimSuffix(filepath.Base(path), ext)
+	for i := 2; ; i++ {
+		candidate := filepath.Join(dir, fmt.Sprintf("%s (%d)%s", base, i, ext))
+		if _, err := os.Stat(candidate); os.IsNotExist(err) {
+			return candidate
+		}
+	}
+}
+
+// pathsEqual compares two paths for equality after cleaning, case-insensitively
+// (Windows file systems are case-insensitive).
+func pathsEqual(a, b string) bool {
+	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+}
+
+// isSubPath reports whether dir is child equal to or nested under parent, used
+// to stop a folder being moved into its own subtree.
+func isSubPath(parent, dir string) bool {
+	rel, err := filepath.Rel(filepath.Clean(parent), filepath.Clean(dir))
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)))
 }
 
 // displayName trims the .lnk extension from shortcuts for a cleaner label,

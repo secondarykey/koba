@@ -3,7 +3,7 @@
 
 /**
  * KobaService is the launcher backend exposed to the frontend. Only the
- * exported methods (Root, List, Open) are reachable from JS/TS.
+ * exported methods (Root, List, Open, ...) are reachable from JS/TS.
  * @module
  */
 
@@ -16,11 +16,51 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 /**
+ * AddShortcut prompts for an executable and creates a .lnk pointing at it inside
+ * destDir (a Programs directory). It returns the created shortcut's display name,
+ * or "" if the user cancelled. destDir stays inside the working directory.
+ */
+export function AddShortcut(destDir: string): $CancellablePromise<string> {
+    return $Call.ByID(3053811423, destDir);
+}
+
+/**
  * CategoryRoot returns the absolute path of a category's directory, used by the
  * frontend as the starting point for navigating the Files tree.
  */
 export function CategoryRoot(category: string): $CancellablePromise<string> {
     return $Call.ByID(4013661414, category);
+}
+
+/**
+ * CopyText puts text on the clipboard (used for "copy full path").
+ */
+export function CopyText(text: string): $CancellablePromise<void> {
+    return $Call.ByID(2549650688, text);
+}
+
+/**
+ * CopyToClipboard puts the file at path on the clipboard as a file (CF_HDROP),
+ * so it can be pasted into Explorer.
+ */
+export function CopyToClipboard(path: string): $CancellablePromise<void> {
+    return $Call.ByID(2159912876, path);
+}
+
+/**
+ * CreateFolder creates a new sub-folder named name inside parentDir and returns
+ * its absolute path. parentDir stays inside the working directory.
+ */
+export function CreateFolder(parentDir: string, name: string): $CancellablePromise<string> {
+    return $Call.ByID(800512254, parentDir, name);
+}
+
+/**
+ * Delete sends the item at path to the Recycle Bin. The working root and the two
+ * category roots are protected from deletion. The frontend confirms first.
+ */
+export function Delete(path: string): $CancellablePromise<void> {
+    return $Call.ByID(3322172453, path);
 }
 
 /**
@@ -40,6 +80,15 @@ export function ListDir(dir: string): $CancellablePromise<$models.Entry[] | null
 }
 
 /**
+ * Move moves the item at srcPath into destDir. Both stay inside the working
+ * directory. Moving an item onto its current location, or a folder into its own
+ * subtree, is rejected, as is a name collision at the destination.
+ */
+export function Move(srcPath: string, destDir: string): $CancellablePromise<void> {
+    return $Call.ByID(3708803703, srcPath, destDir);
+}
+
+/**
  * Open launches/opens the item at path with the OS default handler. For a
  * Program this runs the shortcut's target; for a File it opens it just like
  * double-clicking in Explorer. The path is confined to the working directory.
@@ -49,8 +98,27 @@ export function Open(path: string): $CancellablePromise<void> {
 }
 
 /**
+ * Rename renames the item at path within its own directory. The path stays
+ * inside the working directory. For shortcuts the .lnk extension is hidden in
+ * the UI, so it is re-appended when the user's new name omits it.
+ */
+export function Rename(path: string, newName: string): $CancellablePromise<void> {
+    return $Call.ByID(224806948, path, newName);
+}
+
+/**
  * Root returns the fixed working directory (shown in the UI header).
  */
 export function Root(): $CancellablePromise<string> {
     return $Call.ByID(3428799150);
+}
+
+/**
+ * RunWith launches the program at programPath (a Program shortcut) passing
+ * argPaths as command-line arguments — used to run a program against files
+ * dropped onto it. programPath is confined to the working directory; the
+ * arguments are external files and are not.
+ */
+export function RunWith(programPath: string, argPaths: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(3914525955, programPath, argPaths);
 }

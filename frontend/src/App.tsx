@@ -3,7 +3,7 @@ import { Window, Events } from '@wailsio/runtime'
 import { KobaService } from '../bindings/changeme'
 import type { Entry } from '../bindings/changeme'
 
-type DropResult = { added: string[]; errors: string[] }
+type DropResult = { added?: string[]; errors?: string[]; ranProgram?: string }
 
 // Number of items in the grid's first row = its current column count. Used so
 // Up/Down move by a whole row regardless of the responsive column count.
@@ -21,6 +21,9 @@ function columnCount(grid: HTMLElement): number {
 
 type Tab = 'Programs' | 'Files'
 const TABS: Tab[] = ['Programs', 'Files']
+
+type CatItem = { name: string; path: string }
+type Menu = { x: number; y: number; entry: Entry | null }
 
 // Split a path into its non-empty segments, accepting either separator.
 function splitSegments(path: string): string[] {
@@ -46,7 +49,25 @@ function App() {
   const [dropError, setDropError] = useState<string>('') // drop failures (e.g. duplicates)
   const [loading, setLoading] = useState<boolean>(true)
 
+  // Explorer-style interactions (Files).
+  const [menu, setMenu] = useState<Menu | null>(null)          // right-click context menu
+  const [renamePath, setRenamePath] = useState<string>('')     // item being renamed (inline)
+  const [renameValue, setRenameValue] = useState<string>('')
+  const [confirmDel, setConfirmDel] = useState<Entry | null>(null) // delete confirmation target
+  const [newFolder, setNewFolder] = useState<boolean>(false)   // new-folder prompt open
+  const [newFolderName, setNewFolderName] = useState<string>('')
+  const [dragPath, setDragPath] = useState<string>('')         // internal drag source (move)
+  const [dropFolder, setDropFolder] = useState<string>('')     // folder highlighted as drop target
+  const [toast, setToast] = useState<string>('')               // transient status (e.g. "Copied")
+
   const gridRef = useRef<HTMLUListElement | null>(null)
+  const toastTimer = useRef<number | undefined>(undefined)
+
+  const showToast = (msg: string) => {
+    setToast(msg)
+    window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(''), 1600)
+  }
 
   // Resolve both category roots once.
   useEffect(() => {
@@ -97,19 +118,20 @@ function App() {
 
   useEffect(() => { load() }, [load])
 
-  // Files registered via drag & drop are handled in Go; it emits the result so
-  // we can refresh the lists and surface any errors (e.g. duplicates).
+  const reload = useCallback(() => { load(); loadProgramCats() }, [load, loadProgramCats])
+
+  // Files registered/executed via drag & drop are handled in Go; it emits the
+  // result so we can refresh the lists and surface any errors (e.g. duplicates).
   useEffect(() => {
-    const off = Events.On('koba:dropresult', (ev: { data?: DropResult } & Partial<DropResult>) => {
-      const res: DropResult = ev.data ?? { added: ev.added ?? [], errors: ev.errors ?? [] }
+    const off = Events.On('koba:dropresult', (ev: { data?: DropResult } & DropResult) => {
+      const res: DropResult = ev.data ?? ev
       setDropError((res.errors ?? []).join('\n'))
-      load()
-      loadProgramCats()
+      reload()
     })
     return () => { off() }
-  }, [load, loadProgramCats])
+  }, [reload])
 
-  const refresh = () => { load(); loadProgramCats() }
+  const refresh = () => reload()
 
   const selectTab = (t: Tab) => {
     if (t === 'Files') setFilesPath(filesRoot)
@@ -136,9 +158,10 @@ function App() {
   // to the grid so it can be driven entirely from the keyboard.
   useEffect(() => {
     setActiveIndex(0)
-    if (entries.length > 0) {
+    if (entries.length > 0 && !renamePath) {
       requestAnimationFrame(() => gridRef.current?.focus())
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entries])
 
   // Keep the active item scrolled into view as it moves.
@@ -147,12 +170,78 @@ function App() {
     el?.scrollIntoView({ block: 'nearest' })
   }, [activeIndex, entries])
 
-  // Keyboard navigation over the grid: arrows move the active item, Enter runs it.
+  // --- Explorer operations ------------------------------------------------
+
+  const startRename = (entry: Entry) => {
+    setMenu(null)
+    setRenamePath(entry.path)
+    setRenameValue(entry.name)
+  }
+
+  const commitRename = () => {
+    const path = renamePath
+    const name = renameValue.trim()
+    setRenamePath('')
+    if (!name) return
+    KobaService.Rename(path, name)
+      .then(reload)
+      .catch((err) => setError(String(err)))
+  }
+
+  const doCopyFile = (entry: Entry) => {
+    setMenu(null)
+    KobaService.CopyToClipboard(entry.path)
+      .then(() => showToast('Copied file'))
+      .catch((err) => setError(String(err)))
+  }
+
+  const doCopyPath = (entry: Entry) => {
+    setMenu(null)
+    KobaService.CopyText(entry.path)
+      .then(() => showToast('Copied path'))
+      .catch((err) => setError(String(err)))
+  }
+
+  const doDelete = (entry: Entry) => {
+    KobaService.Delete(entry.path)
+      .then(() => { setConfirmDel(null); reload() })
+      .catch((err) => { setConfirmDel(null); setError(String(err)) })
+  }
+
+  const doCreateFolder = () => {
+    const name = newFolderName.trim()
+    setNewFolder(false)
+    if (!name) return
+    KobaService.CreateFolder(filesPath, name)
+      .then(reload)
+      .catch((err) => setError(String(err)))
+  }
+
+  const doMove = (src: string, destDir: string) => {
+    setDragPath(''); setDropFolder('')
+    KobaService.Move(src, destDir)
+      .then(reload)
+      .catch((err) => setError(String(err)))
+  }
+
+  // Keyboard navigation over the grid: arrows move the active item, Enter runs
+  // it, F2 renames and Delete removes (Files only).
   const onGridKeyDown = (e: React.KeyboardEvent<HTMLUListElement>) => {
     if (entries.length === 0) return
+    const active = entries[activeIndex]
     if (e.key === 'Enter') {
       e.preventDefault()
-      activate(entries[activeIndex])
+      activate(active)
+      return
+    }
+    if (tab === 'Files' && e.key === 'F2') {
+      e.preventDefault()
+      startRename(active)
+      return
+    }
+    if (tab === 'Files' && e.key === 'Delete') {
+      e.preventDefault()
+      setConfirmDel(active)
       return
     }
     const cols = gridRef.current ? columnCount(gridRef.current) : 1
@@ -185,10 +274,59 @@ function App() {
 
   // Programs category list = the root plus its sub-directories.
   const programsRootName = programsRoot ? (splitSegments(programsRoot).pop() ?? 'Programs') : 'Programs'
-  const catItems = [
+  const catItems: CatItem[] = [
     { name: programsRootName, path: programsRoot },
     ...programCats.map((d) => ({ name: d.name, path: d.path })),
   ]
+
+  // Keyboard category switching (Programs): Ctrl+Up / Ctrl+Down cycle
+  // categories and open the panel. A ref keeps the listener free of stale state.
+  const catNavRef = useRef({ tab, catItems, selectedCat })
+  catNavRef.current = { tab, catItems, selectedCat }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const st = catNavRef.current
+      if (st.tab !== 'Programs' || !e.ctrlKey) return
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+      if (st.catItems.length === 0) return
+      e.preventDefault()
+      const idx = Math.max(0, st.catItems.findIndex((c) => c.path === st.selectedCat))
+      const delta = e.key === 'ArrowDown' ? 1 : -1
+      const next = st.catItems[(idx + delta + st.catItems.length) % st.catItems.length]
+      setCatsOpen(true)
+      setSelectedCat(next.path)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // Close the context menu on any outside click, scroll, or Escape.
+  useEffect(() => {
+    if (!menu) return
+    const close = () => setMenu(null)
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null) }
+    window.addEventListener('click', close)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [menu])
+
+  const openItemMenu = (e: React.MouseEvent, entry: Entry, index: number) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setActiveIndex(index)
+    setMenu({ x: e.clientX, y: e.clientY, entry })
+  }
+
+  const openBackgroundMenu = (e: React.MouseEvent) => {
+    if (tab !== 'Files') return
+    e.preventDefault()
+    setMenu({ x: e.clientX, y: e.clientY, entry: null })
+  }
 
   const emptyState = () => {
     if (tab === 'Files') {
@@ -210,25 +348,73 @@ function App() {
       )}
       {!error && !loading && entries.length > 0 && (
         <ul className="grid" tabIndex={0} ref={gridRef} onKeyDown={onGridKeyDown} aria-label="items">
-          {entries.map((entry, i) => (
-            <li key={entry.path}>
-              <button
-                className={`item ${i === activeIndex ? 'is-active' : ''}`}
-                tabIndex={-1}
-                aria-selected={i === activeIndex}
-                onClick={() => { setActiveIndex(i); gridRef.current?.focus() }}
-                onDoubleClick={() => activate(entry)}
-                title={entry.path}
-              >
-                <span className="item-icon">
-                  {entry.icon
-                    ? <img src={entry.icon} alt="" draggable={false} />
-                    : <span className="item-icon-fallback">{entry.isDir ? '📁' : '📄'}</span>}
-                </span>
-                <span className="item-name">{entry.name}</span>
-              </button>
-            </li>
-          ))}
+          {entries.map((entry, i) => {
+            const isProgram = tab === 'Programs' && !entry.isDir
+            const isFolder = tab === 'Files' && entry.isDir
+            const renaming = renamePath === entry.path
+            return (
+              <li key={entry.path}>
+                <button
+                  className={`item ${i === activeIndex ? 'is-active' : ''} ${dropFolder === entry.path ? 'is-drop' : ''}`}
+                  tabIndex={-1}
+                  aria-selected={i === activeIndex}
+                  onClick={() => { setActiveIndex(i); gridRef.current?.focus() }}
+                  onDoubleClick={() => { if (!renaming) activate(entry) }}
+                  onContextMenu={(e) => tab === 'Files' && openItemMenu(e, entry, i)}
+                  title={entry.path}
+                  // Internal drag to move (Files only).
+                  draggable={tab === 'Files' && !renaming}
+                  onDragStart={(e) => {
+                    if (tab !== 'Files') return
+                    setDragPath(entry.path)
+                    e.dataTransfer.setData('text/plain', entry.path)
+                    e.dataTransfer.effectAllowed = 'move'
+                  }}
+                  onDragEnd={() => { setDragPath(''); setDropFolder('') }}
+                  onDragOver={(e) => {
+                    if (isFolder && dragPath && dragPath !== entry.path) {
+                      e.preventDefault()
+                      e.dataTransfer.dropEffect = 'move'
+                      setDropFolder(entry.path)
+                    }
+                  }}
+                  onDragLeave={() => { if (dropFolder === entry.path) setDropFolder('') }}
+                  onDrop={(e) => {
+                    if (isFolder && dragPath && dragPath !== entry.path) {
+                      e.preventDefault()
+                      doMove(dragPath, entry.path)
+                    }
+                  }}
+                  // Native OS-file drop onto a Program runs it with the files as args.
+                  {...(isProgram ? { 'data-file-drop-target': true, 'data-koba-program': entry.path } : {})}
+                >
+                  <span className="item-icon">
+                    {entry.icon
+                      ? <img src={entry.icon} alt="" draggable={false} />
+                      : <span className="item-icon-fallback">{entry.isDir ? '📁' : '📄'}</span>}
+                  </span>
+                  {renaming ? (
+                    <input
+                      className="item-rename"
+                      autoFocus
+                      value={renameValue}
+                      onChange={(e) => setRenameValue(e.target.value)}
+                      onClick={(e) => e.stopPropagation()}
+                      onDoubleClick={(e) => e.stopPropagation()}
+                      onBlur={commitRename}
+                      onKeyDown={(e) => {
+                        e.stopPropagation()
+                        if (e.key === 'Enter') { e.preventDefault(); commitRename() }
+                        else if (e.key === 'Escape') { e.preventDefault(); setRenamePath('') }
+                      }}
+                    />
+                  ) : (
+                    <span className="item-name">{entry.name}</span>
+                  )}
+                </button>
+              </li>
+            )
+          })}
         </ul>
       )}
     </>
@@ -255,18 +441,34 @@ function App() {
         ))}
         <div className="nav-spacer" />
         {tab === 'Programs' && (
-          <button
-            className={`winbtn cats-toggle ${catsOpen ? 'is-active' : ''}`}
-            onClick={() => setCatsOpen((v) => !v)}
-            aria-label="toggle categories"
-            aria-pressed={catsOpen}
-            title={catsOpen ? 'Hide categories' : 'Show categories'}
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" />
-              <line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" />
-            </svg>
-          </button>
+          <>
+            <button
+              className="winbtn addshortcut"
+              onClick={() =>
+                KobaService.AddShortcut(selectedCat)
+                  .then((name) => { if (name) { reload(); showToast('Added ' + name) } })
+                  .catch((err) => setError(String(err)))
+              }
+              aria-label="add shortcut"
+              title="Add shortcut from an .exe"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            </button>
+            <button
+              className={`winbtn cats-toggle ${catsOpen ? 'is-active' : ''}`}
+              onClick={() => setCatsOpen((v) => !v)}
+              aria-label="toggle categories"
+              aria-pressed={catsOpen}
+              title={catsOpen ? 'Hide categories' : 'Show categories'}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" />
+                <line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" />
+              </svg>
+            </button>
+          </>
         )}
         <button className="winbtn refresh" onClick={refresh} aria-label="refresh" title="Refresh">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -294,9 +496,24 @@ function App() {
             <span key={c.path} className="crumb-wrap">
               {i > 0 && <span className="crumb-sep">›</span>}
               <button
-                className="crumb"
+                className={`crumb ${dropFolder === c.path ? 'is-drop' : ''}`}
                 onClick={() => setFilesPath(c.path)}
                 disabled={i === crumbs.length - 1}
+                // Dropping an item on an ancestor crumb moves it up a level.
+                onDragOver={(e) => {
+                  if (dragPath && i < crumbs.length - 1) {
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = 'move'
+                    setDropFolder(c.path)
+                  }
+                }}
+                onDragLeave={() => { if (dropFolder === c.path) setDropFolder('') }}
+                onDrop={(e) => {
+                  if (dragPath && i < crumbs.length - 1) {
+                    e.preventDefault()
+                    doMove(dragPath, c.path)
+                  }
+                }}
               >
                 {c.name}
               </button>
@@ -331,12 +548,71 @@ function App() {
                   {c.name}
                 </button>
               ))}
+              <p className="catlist-hint">Ctrl+↑ / ↓ to switch</p>
             </aside>
           )}
         </main>
       ) : (
-        <main className="content">{gridRegion}</main>
+        <main className="content" onContextMenu={openBackgroundMenu}>{gridRegion}</main>
       )}
+
+      {/* Right-click context menu (Files). */}
+      {menu && (
+        <ul className="ctxmenu" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
+          {menu.entry ? (
+            <>
+              <li><button onClick={() => startRename(menu.entry!)}>Rename<span className="ctxkey">F2</span></button></li>
+              <li><button onClick={() => doCopyFile(menu.entry!)}>Copy</button></li>
+              <li><button onClick={() => doCopyPath(menu.entry!)}>Copy full path</button></li>
+              <li><button className="danger" onClick={() => { const en = menu.entry!; setMenu(null); setConfirmDel(en) }}>Delete<span className="ctxkey">Del</span></button></li>
+              <li className="ctxsep" />
+              <li><button onClick={() => { setMenu(null); setNewFolderName(''); setNewFolder(true) }}>New folder</button></li>
+            </>
+          ) : (
+            <li><button onClick={() => { setMenu(null); setNewFolderName(''); setNewFolder(true) }}>New folder</button></li>
+          )}
+        </ul>
+      )}
+
+      {/* Delete confirmation. */}
+      {confirmDel && (
+        <div className="modal-backdrop" onClick={() => setConfirmDel(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <p className="modal-title">Delete “{confirmDel.name}”?</p>
+            <p className="modal-body">It will be moved to the Recycle Bin.</p>
+            <div className="modal-actions">
+              <button className="btn" onClick={() => setConfirmDel(null)}>Cancel</button>
+              <button className="btn danger" autoFocus onClick={() => doDelete(confirmDel)}>Delete</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* New folder prompt. */}
+      {newFolder && (
+        <div className="modal-backdrop" onClick={() => setNewFolder(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <p className="modal-title">New folder</p>
+            <input
+              className="modal-input"
+              autoFocus
+              value={newFolderName}
+              placeholder="Folder name"
+              onChange={(e) => setNewFolderName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') { e.preventDefault(); doCreateFolder() }
+                else if (e.key === 'Escape') { e.preventDefault(); setNewFolder(false) }
+              }}
+            />
+            <div className="modal-actions">
+              <button className="btn" onClick={() => setNewFolder(false)}>Cancel</button>
+              <button className="btn primary" onClick={doCreateFolder}>Create</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && <div className="toast">{toast}</div>}
     </div>
   )
 }

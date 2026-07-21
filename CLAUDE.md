@@ -29,6 +29,15 @@ headless HTTP server (no native GUI).
   active and the grid takes focus.
 - **Drag & drop registration.** Dropping files onto the window registers them: `.lnk` →
   `Programs/`, others → `Files/` (or the currently-open Files sub-dir). Duplicates error.
+  Dropping files **onto a specific Program item** instead runs that program with the
+  dropped files as arguments (then hides), via a per-item `data-koba-program` drop target.
+- **Files Explorer operations.** Right-click opens a context menu (Rename / Copy / Copy
+  full path / Delete / New folder); `F2` renames the active item inline, `Delete` removes
+  it. Delete goes to the **Recycle Bin** after an in-app confirmation. Items are moved by
+  **dragging** them onto a folder in the grid or onto an ancestor breadcrumb.
+- **Programs operations.** Categories can be switched from the keyboard (`Ctrl+↑` / `Ctrl+↓`,
+  which also opens the panel). A **+** button in the tab bar adds a shortcut: it opens a
+  native file picker for an `.exe` and creates a `.lnk` in the selected category.
 - **Tray + hotkey + window.** Starts hidden in the system tray; `Ctrl+Alt+K` toggles
   show/hide globally; the ✕ button and window-close both hide to the tray (only the
   tray **Exit** quits). The window is **frameless**, **transparent** (desktop shows
@@ -81,13 +90,20 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   from the drop target's `data-*` attributes (`DropTargetDetails().Attributes`), calls
   `koba.registerDropped` per file, and emits `koba:dropresult` back to the UI.
 - `kobaservice.go` — the `KobaService` launcher, cross-platform. Exported methods
-  become the frontend API: `Root() string`, `List(category) ([]Entry, error)`,
-  `Open(path) error`, `ListDir(dir) ([]Entry, error)`, `CategoryRoot(category) string`.
-  Everything else (icon cache, `warm`, `validatePath`, `registerDropped`,
-  `dropDestination`, `displayName`) is unexported so it is **not** bound to JS. `Open`
-  and `ListDir` are confined to the working dir by `validatePath` (path-traversal guard).
-  Drop routing lives in `dropDestination` (`.lnk` → `Programs/`, else the open Files dir
-  or `Files/`); `registerDropped` copies with `O_EXCL` so duplicates error.
+  become the frontend API: `Root`, `CategoryRoot`, `List`, `ListDir`, `Open`, plus the
+  Explorer/launch operations `Rename`, `Move`, `CreateFolder`, `Delete`,
+  `CopyToClipboard`, `CopyText`, `RunWith`, `AddShortcut`. Everything else (icon cache,
+  `warm`, `validatePath`, `registerDropped`, `dropDestination`, `displayName`, the
+  `validName`/`uniquePath`/`pathsEqual`/`isSubPath` helpers) is unexported so it is
+  **not** bound to JS. Every path argument is confined to the working dir by
+  `validatePath` (the arguments to `RunWith` are the exception — dropped files are
+  external). `AddShortcut` uses an injected `pickExe` callback (set in `main.go`) so the
+  service stays free of the GUI toolkit. Drop routing lives in `dropDestination`.
+- Platform helpers are build-tagged: `fileops_windows.go` (Recycle-Bin delete via
+  `SHFileOperationW`, clipboard + shortcut helpers via a hidden PowerShell one-liner),
+  `shortcut_windows.go` (`.lnk` creation through `WScript.Shell`), `shell_windows.go`
+  (`ShellExecuteW`, incl. `runWith` for launch-with-arguments), each with a `*_other.go`
+  fallback so the project still compiles off Windows.
 - `icon_windows.go` / `shell_windows.go` — Windows implementations (build tag
   `//go:build windows`). Icons come from `SHGetFileInfoW` → `GetDIBits`, rasterised to
   a PNG **data URL**; launching/opening uses `ShellExecuteW` with the `open` verb

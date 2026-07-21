@@ -394,3 +394,183 @@ body {
   padding: 12px 16px;
   font-size: 13px;
 }
+
+/* --- Inline rename (grid item) --- */
+.item-rename {
+  width: 100%;
+  font-size: 12px;
+  text-align: center;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  padding: 2px 4px;
+  outline: none;
+}
+
+/* Drop target highlight while dragging an item onto a folder / crumb. */
+.item.is-drop {
+  border-color: var(--accent);
+  background: rgba(110, 168, 255, 0.18);
+}
+
+.crumb.is-drop {
+  background: rgba(110, 168, 255, 0.25);
+}
+
+/* --- Right-click context menu --- */
+.ctxmenu {
+  position: fixed;
+  z-index: 50;
+  min-width: 176px;
+  margin: 0;
+  padding: 5px;
+  list-style: none;
+  background: rgba(20, 22, 34, 0.98);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.ctxmenu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  padding: 7px 10px;
+  font-size: 13px;
+  text-align: left;
+  color: var(--text);
+  background: none;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.ctxmenu button:hover {
+  background: var(--panel-hover);
+}
+
+.ctxmenu button.danger:hover {
+  background: rgba(255, 107, 107, 0.18);
+  color: var(--danger);
+}
+
+.ctxkey {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ctxsep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+
+/* --- Modals (delete confirm, new folder) --- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.modal {
+  width: 320px;
+  max-width: calc(100vw - 40px);
+  padding: 20px;
+  background: rgba(20, 22, 34, 0.98);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+}
+
+.modal-title {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.modal-body {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.modal-input {
+  width: 100%;
+  margin-bottom: 16px;
+  padding: 9px 11px;
+  font-size: 13px;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+}
+
+.modal-input:focus {
+  border-color: var(--accent);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.btn {
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: var(--panel-hover);
+}
+
+.btn.primary {
+  color: #06070f;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.btn.danger {
+  color: #fff;
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+/* --- Category panel keyboard hint --- */
+.catlist-hint {
+  margin: 10px 8px 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* --- Transient toast --- */
+.toast {
+  position: fixed;
+  bottom: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 70;
+  padding: 8px 16px;
+  font-size: 12px;
+  color: var(--text);
+  background: rgba(20, 22, 34, 0.98);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}

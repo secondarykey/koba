@@ -85,6 +85,18 @@ func main() {
 		URL:              "/",
 	})
 
+	// pickExe drives the native "choose a program" dialog for AddShortcut. It
+	// runs on the main thread (the dialog dispatches internally), so it is safe
+	// to call from a service goroutine.
+	koba.pickExe = func() (string, error) {
+		return app.Dialog.OpenFile().
+			SetTitle("Select a program").
+			CanChooseFiles(true).
+			AddFilter("Programs", "*.exe;*.bat;*.cmd;*.com;*.lnk").
+			AttachToWindow(win).
+			PromptForSingleSelection()
+	}
+
 	// showWindow reveals and focuses the window — the action for the tray's
 	// left-click and the "Show" menu item.
 	showWindow := func() { win.Show().Focus() }
@@ -127,14 +139,29 @@ func main() {
 	// refresh and surface duplicate errors.
 	win.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
 		ctx := e.Context()
-		var tab, filesDir string
+		var tab, filesDir, program string
 		if d := ctx.DropTargetDetails(); d != nil {
 			tab = d.Attributes["data-koba-tab"]
 			filesDir = d.Attributes["data-koba-files-dir"]
+			program = d.Attributes["data-koba-program"] // set when dropped onto a Program item
+		}
+		files := ctx.DroppedFiles()
+
+		// Dropped onto a specific Program: run it with the files as arguments
+		// (rather than registering them), then hide like any Program launch.
+		if program != "" {
+			result := map[string]any{"ranProgram": filepath.Base(program)}
+			if err := koba.RunWith(program, files); err != nil {
+				result["errors"] = []string{err.Error()}
+			} else {
+				win.Hide()
+			}
+			app.Event.Emit("koba:dropresult", result)
+			return
 		}
 
 		var added, errs []string
-		for _, f := range ctx.DroppedFiles() {
+		for _, f := range files {
 			name, err := koba.registerDropped(f, tab, filesDir)
 			if err != nil {
 				errs = append(errs, err.Error())

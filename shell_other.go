@@ -20,6 +20,12 @@ func openPath(path string) error {
 	return cmd.Start()
 }
 
+// runWith launches path with the given arguments. Off Windows this simply
+// executes it directly (koba targets Windows in practice).
+func runWith(path string, args []string) error {
+	return exec.Command(path, args...).Start()
+}
+
 // iconForFile has no cross-platform implementation; the UI shows a placeholder.
 func iconForFile(string) (string, error) {
 	return "", nil
