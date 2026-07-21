@@ -885,3 +885,141 @@ body {
   border-radius: 999px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
+
+/* --- Settings window ---
+   A second window sharing this stylesheet (see frontend/src/main.tsx). Unlike
+   the launcher it is framed and opaque, so it has to undo the transparent
+   base the launcher relies on. */
+[data-window="settings"] body {
+  background: var(--bg);
+  overflow: auto;
+}
+
+[data-window="settings"] #root {
+  overflow: auto;
+}
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 100%;
+  padding: 22px 24px 18px;
+  font-size: 13px;
+}
+
+.settings h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.setting label {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.setting-help {
+  margin: 0 0 10px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.setting-help code {
+  padding: 1px 4px;
+  font-size: 12px;
+  background: var(--panel);
+  border-radius: 4px;
+}
+
+.setting-row {
+  display: flex;
+  gap: 8px;
+}
+
+.setting-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.setting-row input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.settings button {
+  padding: 7px 14px;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.settings button:hover:not(:disabled) {
+  background: var(--panel-hover);
+}
+
+.settings button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.settings button.primary {
+  color: #0b0d18;
+  background: var(--accent);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.settings button.primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+/* The "reset to default" affordance is a button for keyboard and screen-reader
+   reasons, but it should read as a link rather than a third competing control. */
+.settings button.linkish {
+  margin-top: 8px;
+  padding: 0;
+  color: var(--muted);
+  background: none;
+  border: none;
+  text-decoration: underline;
+  font-size: 12px;
+}
+
+.settings button.linkish:hover {
+  color: var(--accent);
+  background: none;
+}
+
+/* Reserves its line whether or not there is a message, so the buttons below
+   do not jump when saving. */
+.settings-status {
+  min-height: 18px;
+  font-size: 12px;
+}
+
+.settings-status.saved {
+  color: var(--accent);
+}
+
+.settings-status.error {
+  color: var(--danger);
+}
+
+.settings-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: auto;
+}

@@ -82,7 +82,9 @@ function App() {
   }
 
   // Resolve both category roots once.
-  useEffect(() => {
+  // Resolve the two category roots. Everything else keys off them, so re-running
+  // this is what makes the grid follow a working directory change.
+  const resolveRoots = useCallback(() => {
     KobaService.CategoryRoot('Files')
       .then((p) => { setFilesRoot(p); setFilesPath(p) })
       .catch((err) => setError(String(err)))
@@ -90,6 +92,14 @@ function App() {
       .then((p) => { setAppsRoot(p); setSelectedCat(p) })
       .catch((err) => setError(String(err)))
   }, [])
+
+  useEffect(() => { resolveRoots() }, [resolveRoots])
+
+  // The settings window can move the working directory out from under us.
+  useEffect(() => {
+    const off = Events.On('koba:rootchanged', () => resolveRoots())
+    return () => { off() }
+  }, [resolveRoots])
 
   // The Apps categories are the sub-directories directly under Apps/.
   const loadAppCats = useCallback(async () => {

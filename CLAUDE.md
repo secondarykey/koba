@@ -6,7 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 `koba` is a [Wails v3](https://v3.wails.io/) (alpha) desktop **launcher** (Windows-first):
 a Go backend that hosts a webview rendering a React + TypeScript frontend (built with
-Vite). It lists items under a fixed working directory (`<home>/Documents/Koba`) split
+Vite). It lists items under a working directory (`%USERPROFILE%\koba` by default,
+changeable in Settings) split
 into two categories — `Apps/` (shortcuts that get executed) and `Files/` (files
 opened in their default app, Explorer-style) — showing each item's real Windows icon.
 Go "services" are exposed to the frontend as strongly-typed async JS/TS functions via
@@ -67,6 +68,13 @@ headless HTTP server (no native GUI).
   runs the active app with the clipboard text as its first argument (→ `RunWith`),
   so "copy full path" in Files then paste onto an editor opens that file; on Files it
   completes a cut. Suppressed while a rename/modal is up.
+- **Settings.** The tray's **Settings...** opens a *second window* — framed and opaque,
+  unlike the launcher — that changes the working directory. It shares the frontend
+  bundle and is selected by the `?window=settings` query. Saving creates the new
+  directory's `Apps/`/`Files/` and persists the choice; **nothing is copied out of the
+  old directory**, since the point is to aim koba at a directory the user keeps, not to
+  migrate their data. The backend then emits `koba:rootchanged` so the launcher window
+  re-resolves its roots.
 - **Tray + hotkey + window.** Starts hidden in the system tray; `Ctrl+Alt+K` toggles
   show/hide globally; the ✕ button and window-close both hide to the tray (only the
   tray **Exit** quits). The window is **frameless**, **transparent** (desktop shows
@@ -99,11 +107,14 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
 ## Architecture
 
 ### Backend (Go, flat `package main`)
-- `main.go` — entry point. Resolves the fixed working dir, constructs the
+- `main.go` — entry point. Reads the working dir from the config file (see
+  `config.go`), constructs the
   `KobaService`, ensures the `Apps/`/`Files/` dirs exist, warms the icon cache in a
-  goroutine, then registers the service via `application.New(...)`. Runs as a **tray
-  app**: the window starts `Hidden`, a system tray (icon embedded from
-  `build/appicon.png`) offers **Show**/**Exit** and left-click toggles the window
+  goroutine, then registers the service via `application.New(...)`. Creates **two
+  windows**: the launcher and the settings window (`?window=settings`), both `Hidden`
+  and both hidden-on-close, so each is created once and re-shown. Runs as a **tray
+  app**: a system tray (icon embedded from
+  `build/appicon.png`) offers **Show**/**Settings...**/**Exit** and left-click toggles the window
   (same action as the hotkey — clicking while it is up hides it). Closing
   the window is intercepted with a `RegisterHook(events.Common.WindowClosing, …)` that
   `Cancel()`s the destroy and hides instead — an `atomic.Bool` lets the tray's Exit
@@ -129,10 +140,11 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   from the drop target's `data-*` attributes (`DropTargetDetails().Attributes`), calls
   `koba.registerDropped` per file, and emits `koba:dropresult` back to the UI.
 - `kobaservice.go` — the `KobaService` launcher, cross-platform. Exported methods
-  become the frontend API: `Root`, `CategoryRoot`, `List`, `ListDir`, `Open`,
+  become the frontend API: `Root`, `DefaultRoot`, `SetRoot`, `PickRoot`, `CategoryRoot`,
+  `List`, `ListDir`, `Open`,
   `SetIconSize`, plus the Explorer/launch operations `Rename`, `Move`, `CreateFolder`,
   `Delete`, `CopyToClipboard`, `CopyText`, `RunWith`, `AddShortcut`. Everything else
-  (icon cache, `warm`, `validatePath`, `registerDropped`, `dropDestination`,
+  (icon cache, `warm`, `rootDir`, `validatePath`, `registerDropped`, `dropDestination`,
   `migrateLegacyApps`, `displayName`, the
   `validName`/`uniquePath`/`pathsEqual`/`isSubPath` helpers) is unexported so it is
   **not** bound to JS. Every path argument is confined to the working dir by
@@ -142,6 +154,15 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `Apps/` used to be called `Programs/`; `ensureDirs` runs `migrateLegacyApps`, which
   renames the old directory when the new one is not there yet (never merging two
   trees), so an upgrade keeps the shortcuts and categories already registered.
+  The root is **mutable** (`SetRoot`, from Settings), so it is guarded by the service
+  mutex and every path is built from `rootDir()` rather than the field — reading
+  `s.root` directly outside that accessor is a bug. `SetRoot` also empties the icon
+  cache, since none of the cached paths are on screen any more.
+- `config.go` — the persisted `Config` (just the working directory so far), stored as
+  JSON under `os.UserConfigDir()/koba/config.json`. Loading is deliberately forgiving:
+  a missing, unreadable, or malformed file yields the default root plus an error the
+  caller logs, so a bad config can never stop the app from starting — the settings
+  window is what writes a good one back. `defaultRoot` is `<home>/koba`.
 - Platform helpers are build-tagged: `fileops_windows.go` (Recycle-Bin delete via
   `SHFileOperationW`, clipboard + shortcut helpers via a hidden PowerShell one-liner),
   `shortcut_windows.go` (`.lnk` creation through `WScript.Shell`), `shell_windows.go`
@@ -167,6 +188,12 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   handles this).
 
 ### Frontend (React + TS + Vite)
+- `frontend/src/main.tsx` — the entry point for **both** windows. `?window=settings`
+  selects `Settings.tsx`, anything else the launcher; the value is also written to
+  `document.documentElement.dataset.window` so `style.css` (one stylesheet, both
+  windows) can undo the launcher's transparent base for the opaque settings window.
+- `frontend/src/Settings.tsx` — the settings window. Keeps the edited path separate
+  from the saved one so Save can stay disabled until something actually changed.
 - `frontend/src/App.tsx` — the UI: an icon grid over a **bottom** `Apps`/`Files` tab
   bar (built as `navBar` and rendered last, after the content) that also carries the
   Files breadcrumbs and the window controls, plus the collapsible Apps category

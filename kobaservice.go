@@ -32,14 +32,20 @@ type Entry struct {
 // KobaService is the launcher backend exposed to the frontend. Only the
 // exported methods (Root, List, Open, ...) are reachable from JS/TS.
 type KobaService struct {
-	root string
-
 	// pickExe prompts the user for an executable and returns its path (empty
 	// when cancelled). Injected from main so the service stays free of the GUI
 	// toolkit and the non-Windows build. May be nil in headless/server mode.
 	pickExe func() (string, error)
 
+	// pickDir is the same, for choosing the working directory in Settings.
+	pickDir func(current string) (string, error)
+
+	// onRootChanged lets main tell the launcher window to reload after the
+	// working directory moves. May be nil.
+	onRootChanged func(root string)
+
 	mu       sync.Mutex
+	root     string            // working directory; changeable from Settings
 	iconSize int               // device pixels each icon is extracted at
 	icons    map[string]string // "size|path" -> PNG data URL cache
 }
@@ -71,21 +77,25 @@ func (s *KobaService) SetIconSize(size int) {
 	s.mu.Unlock()
 }
 
-// ensureDirs creates the working directory and its Apps/Files children,
-// carrying over an existing Programs/ from before the category was renamed.
+// ensureDirs creates the working directory and its Apps/Files children.
 func (s *KobaService) ensureDirs() error {
-	if err := os.MkdirAll(s.root, 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", s.root, err)
+	return ensureDirsAt(s.rootDir())
+}
+
+// ensureDirsAt prepares an arbitrary directory for use as a working root, so
+// Settings can validate a candidate before committing to it.
+func ensureDirsAt(root string) error {
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", root, err)
 	}
-	if err := s.migrateLegacyApps(); err != nil {
+	if err := migrateLegacyApps(root); err != nil {
 		return err
 	}
 
-	dirs := []string{
-		filepath.Join(s.root, categoryApps),
-		filepath.Join(s.root, categoryFiles),
-	}
-	for _, dir := range dirs {
+	for _, dir := range []string{
+		filepath.Join(root, categoryApps),
+		filepath.Join(root, categoryFiles),
+	} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return fmt.Errorf("create %s: %w", dir, err)
 		}
@@ -97,12 +107,12 @@ func (s *KobaService) ensureDirs() error {
 // keeps the shortcuts and categories the user already registered. It only acts
 // when Apps/ is not there yet: once both exist the old directory is somebody
 // else's, and silently merging two trees is worse than leaving one behind.
-func (s *KobaService) migrateLegacyApps() error {
-	legacy := filepath.Join(s.root, legacyCategoryApps)
+func migrateLegacyApps(root string) error {
+	legacy := filepath.Join(root, legacyCategoryApps)
 	if _, err := os.Stat(legacy); err != nil {
 		return nil // nothing to carry over
 	}
-	current := filepath.Join(s.root, categoryApps)
+	current := filepath.Join(root, categoryApps)
 	if _, err := os.Stat(current); err == nil {
 		return nil
 	} else if !os.IsNotExist(err) {
@@ -114,6 +124,15 @@ func (s *KobaService) migrateLegacyApps() error {
 	return nil
 }
 
+// rootDir returns the current working directory. Settings can change it while
+// the launcher is running, so every path is built from this rather than from a
+// field read directly.
+func (s *KobaService) rootDir() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.root
+}
+
 // warm pre-caches the icons for both categories so the first render is instant.
 // Unexported so it is not exposed as a frontend binding.
 func (s *KobaService) warm() {
@@ -122,9 +141,63 @@ func (s *KobaService) warm() {
 	}
 }
 
-// Root returns the fixed working directory (shown in the UI header).
+// Root returns the working directory (shown in the UI header and in Settings).
 func (s *KobaService) Root() string {
-	return s.root
+	return s.rootDir()
+}
+
+// DefaultRoot returns the working directory koba uses when nothing has been
+// configured, so Settings can offer a "reset" without duplicating the rule.
+func (s *KobaService) DefaultRoot() (string, error) {
+	return defaultRoot()
+}
+
+// SetRoot moves the launcher to a different working directory and persists the
+// choice. The directory is created (with its Apps/ and Files/ children) if it
+// does not exist; nothing is copied out of the old one — the point is to point
+// koba at a directory the user already keeps, not to migrate their data.
+// It returns the resolved absolute path.
+func (s *KobaService) SetRoot(path string) (string, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return "", fmt.Errorf("the working directory cannot be empty")
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	if info, err := os.Stat(abs); err == nil && !info.IsDir() {
+		return "", fmt.Errorf("%s is a file, not a directory", abs)
+	}
+	if err := ensureDirsAt(abs); err != nil {
+		return "", err
+	}
+
+	s.mu.Lock()
+	unchanged := pathsEqual(s.root, abs)
+	s.root = abs
+	// Icons are cached by path, and the paths under the old root are gone from
+	// the UI — drop the lot rather than let a stale tree accumulate.
+	s.icons = make(map[string]string)
+	s.mu.Unlock()
+
+	if err := saveConfig(Config{Root: abs}); err != nil {
+		return abs, err
+	}
+	if !unchanged && s.onRootChanged != nil {
+		s.onRootChanged(abs)
+	}
+	return abs, nil
+}
+
+// PickRoot opens the native folder picker starting at the current working
+// directory and returns the chosen path, or "" when the user cancels. Choosing
+// does not apply it — the settings window still has to call SetRoot.
+func (s *KobaService) PickRoot() (string, error) {
+	if s.pickDir == nil {
+		return "", fmt.Errorf("choosing a folder is not available in this build")
+	}
+	return s.pickDir(s.rootDir())
 }
 
 // CategoryRoot returns the absolute path of a category's directory, used by the
@@ -222,7 +295,7 @@ func (s *KobaService) registerDropped(srcPath, tab, filesDir string) (string, er
 // result inside the working directory.
 func (s *KobaService) dropDestination(srcPath, tab, filesDir string) (string, error) {
 	if strings.EqualFold(filepath.Ext(srcPath), ".lnk") {
-		return filepath.Join(s.root, categoryApps), nil
+		return filepath.Join(s.rootDir(), categoryApps), nil
 	}
 	// Non-shortcut: drop into the Files directory currently being viewed, else
 	// the Files root.
@@ -232,7 +305,7 @@ func (s *KobaService) dropDestination(srcPath, tab, filesDir string) (string, er
 		}
 		return filesDir, nil
 	}
-	return filepath.Join(s.root, categoryFiles), nil
+	return filepath.Join(s.rootDir(), categoryFiles), nil
 }
 
 // copyFile copies src to dst, failing if dst already exists (O_EXCL).
@@ -435,7 +508,7 @@ func (s *KobaService) AddShortcut(destDir string) (string, error) {
 // isProtected reports whether path is the working root or one of the two fixed
 // category roots, none of which may be deleted.
 func (s *KobaService) isProtected(path string) bool {
-	for _, p := range []string{s.root, filepath.Join(s.root, categoryApps), filepath.Join(s.root, categoryFiles)} {
+	for _, p := range []string{s.rootDir(), filepath.Join(s.rootDir(), categoryApps), filepath.Join(s.rootDir(), categoryFiles)} {
 		if pathsEqual(path, p) {
 			return true
 		}
@@ -446,7 +519,7 @@ func (s *KobaService) isProtected(path string) bool {
 func (s *KobaService) categoryDir(category string) (string, error) {
 	switch category {
 	case categoryApps, categoryFiles:
-		return filepath.Join(s.root, category), nil
+		return filepath.Join(s.rootDir(), category), nil
 	default:
 		return "", fmt.Errorf("unknown category %q", category)
 	}
@@ -459,7 +532,7 @@ func (s *KobaService) validatePath(path string) error {
 	if err != nil {
 		return err
 	}
-	root, err := filepath.Abs(s.root)
+	root, err := filepath.Abs(s.rootDir())
 	if err != nil {
 		return err
 	}

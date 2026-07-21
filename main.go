@@ -3,7 +3,6 @@ package main
 import (
 	"embed"
 	"log"
-	"os"
 	"path/filepath"
 	"sync/atomic"
 	"time"
@@ -33,16 +32,15 @@ var trayIcon []byte
 // directory, wires up the launcher service, and runs as a tray application:
 // the window starts hidden and is shown from the tray.
 func main() {
-	// Prototype: the working directory is fixed to <home>/Documents/Koba
-	// (i.e. C:\Users\<you>\Documents\Koba on Windows). This will become
-	// configurable later — see README.
-	home, err := os.UserHomeDir()
+	// The working directory comes from the config file, defaulting to
+	// %USERPROFILE%\koba on the first run. A damaged config is not fatal: the
+	// default is used and the settings window can write a good one back.
+	cfg, err := loadConfig()
 	if err != nil {
-		log.Fatal(err)
+		log.Printf("using the default working directory: %v", err)
 	}
-	root := filepath.Join(home, "Documents", "Koba")
 
-	koba := NewKobaService(root)
+	koba := NewKobaService(cfg.Root)
 	if err := koba.ensureDirs(); err != nil {
 		log.Fatal(err)
 	}
@@ -91,6 +89,20 @@ func main() {
 		URL:              "/",
 	})
 
+	// The settings window: a plain framed window, created hidden like the main
+	// one and shown from the tray. It shares the frontend bundle and selects
+	// its view with a URL query (see frontend/src/main.tsx).
+	settingsWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:            "koba settings",
+		Hidden:           true,
+		Width:            560,
+		Height:           340,
+		MinWidth:         420,
+		MinHeight:        260,
+		BackgroundColour: application.NewRGB(11, 13, 24),
+		URL:              "/?window=settings",
+	})
+
 	// pickExe drives the native "choose an app" dialog for AddShortcut. It
 	// runs on the main thread (the dialog dispatches internally), so it is safe
 	// to call from a service goroutine.
@@ -101,6 +113,24 @@ func main() {
 			AddFilter("Apps", "*.exe;*.bat;*.cmd;*.com;*.lnk").
 			AttachToWindow(win).
 			PromptForSingleSelection()
+	}
+
+	// pickDir drives the folder picker behind Settings' "Browse…".
+	koba.pickDir = func(current string) (string, error) {
+		return app.Dialog.OpenFile().
+			SetTitle("Select the working directory").
+			CanChooseFiles(false).
+			CanChooseDirectories(true).
+			CanCreateDirectories(true).
+			SetDirectory(current).
+			AttachToWindow(settingsWin).
+			PromptForSingleSelection()
+	}
+
+	// Moving the working directory invalidates everything the launcher window
+	// is showing, so tell it to reload.
+	koba.onRootChanged = func(root string) {
+		app.Event.Emit("koba:rootchanged", root)
 	}
 
 	// showWindow reveals and focuses the window — the action for the tray's
@@ -156,6 +186,16 @@ func main() {
 		hideWindow() // same fade-out as the hotkey
 	})
 
+	// The settings window hides on close for the same reason: it is created
+	// once and re-shown, so closing it must not destroy it.
+	settingsWin.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if exiting.Load() {
+			return
+		}
+		e.Cancel()
+		settingsWin.Hide()
+	})
+
 	// Drag & drop: register files dropped onto the window. Routing (.lnk ->
 	// Apps, others -> Files/current folder) is decided in the service; the
 	// frontend reports the current tab and Files directory via the drop
@@ -209,6 +249,9 @@ func main() {
 
 	menu := app.NewMenu()
 	menu.Add("Show  (" + showHotkey + ")").OnClick(func(*application.Context) { showWindow() })
+	menu.Add("Settings...").OnClick(func(*application.Context) {
+		settingsWin.Show().Focus()
+	})
 	menu.Add("Exit").OnClick(func(*application.Context) {
 		exiting.Store(true)
 		app.Quit()

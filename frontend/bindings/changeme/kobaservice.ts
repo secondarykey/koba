@@ -17,7 +17,7 @@ import * as $models from "./models.js";
 
 /**
  * AddShortcut prompts for an executable and creates a .lnk pointing at it inside
- * destDir (a Programs directory). It returns the created shortcut's display name,
+ * destDir (an Apps directory). It returns the created shortcut's display name,
  * or "" if the user cancelled. destDir stays inside the working directory.
  */
 export function AddShortcut(destDir: string): $CancellablePromise<string> {
@@ -56,6 +56,14 @@ export function CreateFolder(parentDir: string, name: string): $CancellablePromi
 }
 
 /**
+ * DefaultRoot returns the working directory koba uses when nothing has been
+ * configured, so Settings can offer a "reset" without duplicating the rule.
+ */
+export function DefaultRoot(): $CancellablePromise<string> {
+    return $Call.ByID(2861144619);
+}
+
+/**
  * Delete sends the item at path to the Recycle Bin. The working root and the two
  * category roots are protected from deletion. The frontend confirms first.
  */
@@ -64,7 +72,7 @@ export function Delete(path: string): $CancellablePromise<void> {
 }
 
 /**
- * List returns the entries in the given category ("Programs" or "Files"),
+ * List returns the entries in the given category ("Apps" or "Files"),
  * directories first and then alphabetically.
  */
 export function List(category: string): $CancellablePromise<$models.Entry[] | null> {
@@ -98,6 +106,15 @@ export function Open(path: string): $CancellablePromise<void> {
 }
 
 /**
+ * PickRoot opens the native folder picker starting at the current working
+ * directory and returns the chosen path, or "" when the user cancels. Choosing
+ * does not apply it — the settings window still has to call SetRoot.
+ */
+export function PickRoot(): $CancellablePromise<string> {
+    return $Call.ByID(1072035975);
+}
+
+/**
  * Properties opens the OS file-properties dialog for the item at path — the
  * same sheet Explorer shows. The path is confined to the working directory.
  */
@@ -115,7 +132,7 @@ export function Rename(path: string, newName: string): $CancellablePromise<void>
 }
 
 /**
- * Root returns the fixed working directory (shown in the UI header).
+ * Root returns the working directory (shown in the UI header and in Settings).
  */
 export function Root(): $CancellablePromise<string> {
     return $Call.ByID(3428799150);
@@ -129,4 +146,25 @@ export function Root(): $CancellablePromise<string> {
  */
 export function RunWith(programPath: string, argPaths: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(3914525955, programPath, argPaths);
+}
+
+/**
+ * SetIconSize changes the size, in device pixels, icons are extracted at — the
+ * frontend calls this when the user picks a different grid icon size (and
+ * should multiply by devicePixelRatio). Icons already cached at another size
+ * stay cached, so switching back and forth costs nothing.
+ */
+export function SetIconSize(size: number): $CancellablePromise<void> {
+    return $Call.ByID(21622510, size);
+}
+
+/**
+ * SetRoot moves the launcher to a different working directory and persists the
+ * choice. The directory is created (with its Apps/ and Files/ children) if it
+ * does not exist; nothing is copied out of the old one — the point is to point
+ * koba at a directory the user already keeps, not to migrate their data.
+ * It returns the resolved absolute path.
+ */
+export function SetRoot(path: string): $CancellablePromise<string> {
+    return $Call.ByID(3694152622, path);
 }

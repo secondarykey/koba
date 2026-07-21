@@ -6,7 +6,7 @@
  */
 export interface Entry {
     /**
-     * Display name (for Programs the trailing .lnk is stripped).
+     * Display name (for Apps the trailing .lnk is stripped).
      */
     "name": string;
 
