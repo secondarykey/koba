@@ -134,9 +134,9 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
 
 ### Frontend (React + TS + Vite)
 - `frontend/src/App.tsx` — the UI: an icon grid over a **bottom** `Programs`/`Files` tab
-  bar (built as `navBar` and rendered last, after the content),
-  plus the collapsible Programs category panel, Files breadcrumbs, keyboard grid
-  navigation, and drop-error banner. Calls Go via `KobaService.ListDir(...)` /
+  bar (built as `navBar` and rendered last, after the content) that also carries the
+  Files breadcrumbs and the window controls, plus the collapsible Programs category
+  panel, keyboard grid navigation, and drop-error banner. Calls Go via `KobaService.ListDir(...)` /
   `KobaService.CategoryRoot(...)` / `KobaService.Open(...)` (all return Promises) and
   listens for the `koba:dropresult` event to refresh after a drop. The root element
   carries `data-file-drop-target` + `data-koba-tab` / `data-koba-files-dir` so Go knows

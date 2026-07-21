@@ -233,13 +233,17 @@ body {
   border-top-color: transparent; /* merges into the content area above */
 }
 
-/* --- Breadcrumbs (Files navigation) --- */
+/* --- Breadcrumbs (Files navigation) ---
+   Rendered inside the bottom bar, in the gap beside the tabs. Kept on one line
+   and allowed to shrink so a deep path can never push the window buttons out. */
 .crumbs {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 2px;
-  padding: 10px 20px 0;
+  min-width: 0;
+  margin-left: 10px;
+  overflow: hidden;
   font-size: 12px;
 }
 
@@ -255,6 +259,7 @@ body {
 }
 
 .crumb {
+  max-width: 160px;
   padding: 3px 6px;
   color: var(--accent);
   background: transparent;
@@ -262,6 +267,9 @@ body {
   border-radius: 6px;
   cursor: pointer;
   font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .crumb:hover:not(:disabled) {

@@ -540,6 +540,38 @@ function App() {
             {t}
           </button>
         ))}
+        {/* Files breadcrumbs live in the bar, using the space beside the tabs. */}
+        {inSubdir && (
+          <div className="crumbs">
+            {crumbs.map((c, i) => (
+              <span key={c.path} className="crumb-wrap">
+                {i > 0 && <span className="crumb-sep">›</span>}
+                <button
+                  className={`crumb ${dropFolder === c.path ? 'is-drop' : ''}`}
+                  onClick={() => setFilesPath(c.path)}
+                  disabled={i === crumbs.length - 1}
+                  // Dropping an item on an ancestor crumb moves it up a level.
+                  onDragOver={(e) => {
+                    if (dragPath && i < crumbs.length - 1) {
+                      e.preventDefault()
+                      e.dataTransfer.dropEffect = 'move'
+                      setDropFolder(c.path)
+                    }
+                  }}
+                  onDragLeave={() => { if (dropFolder === c.path) setDropFolder('') }}
+                  onDrop={(e) => {
+                    if (dragPath && i < crumbs.length - 1) {
+                      e.preventDefault()
+                      doMove(dragPath, c.path)
+                    }
+                  }}
+                >
+                  {c.name}
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         <div className="nav-spacer" />
         {tab === 'Programs' && (
           <>
@@ -596,38 +628,6 @@ function App() {
         <div className="drop-error" role="alert">
           {dropError}
           <button className="drop-error-close" onClick={() => setDropError('')} aria-label="dismiss">✕</button>
-        </div>
-      )}
-
-      {inSubdir && (
-        <div className="crumbs">
-          {crumbs.map((c, i) => (
-            <span key={c.path} className="crumb-wrap">
-              {i > 0 && <span className="crumb-sep">›</span>}
-              <button
-                className={`crumb ${dropFolder === c.path ? 'is-drop' : ''}`}
-                onClick={() => setFilesPath(c.path)}
-                disabled={i === crumbs.length - 1}
-                // Dropping an item on an ancestor crumb moves it up a level.
-                onDragOver={(e) => {
-                  if (dragPath && i < crumbs.length - 1) {
-                    e.preventDefault()
-                    e.dataTransfer.dropEffect = 'move'
-                    setDropFolder(c.path)
-                  }
-                }}
-                onDragLeave={() => { if (dropFolder === c.path) setDropFolder('') }}
-                onDrop={(e) => {
-                  if (dragPath && i < crumbs.length - 1) {
-                    e.preventDefault()
-                    doMove(dragPath, c.path)
-                  }
-                }}
-              >
-                {c.name}
-              </button>
-            </span>
-          ))}
         </div>
       )}
 
