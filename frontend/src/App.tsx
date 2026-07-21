@@ -30,6 +30,13 @@ const WINDOW_OUT_MS = 160
 type CatItem = { name: string; path: string }
 type Menu = { x: number; y: number; entry: Entry }
 
+// koba's own clipboard for the Files tab: what Ctrl+X / Ctrl+C put aside and
+// what Ctrl+V will do with it. It is deliberately separate from the Windows
+// clipboard — Ctrl+C fills both, so a copy can be pasted into Explorer as well
+// — because only this side knows whether the pending operation is a move or a
+// duplicate, and a paste inside koba has to act on paths it can validate.
+type Clip = { mode: 'cut' | 'copy'; paths: string[] }
+
 // Split a path into its non-empty segments, accepting either separator.
 function splitSegments(path: string): string[] {
   return path.split(/[\\/]/).filter(Boolean)
@@ -72,7 +79,7 @@ function App() {
   // the path is parked here and the effect that runs on the new list uses it.
   const [pendingFocus, setPendingFocus] = useState<string>('')
   const [dragPaths, setDragPaths] = useState<string[]>([])     // internal drag source (move)
-  const [cutPaths, setCutPaths] = useState<string[]>([])       // items cut with Ctrl+X, pending paste
+  const [clip, setClip] = useState<Clip | null>(null)          // Ctrl+X / Ctrl+C, pending paste
   const [dropFolder, setDropFolder] = useState<string>('')     // folder highlighted as drop target
   const [toast, setToast] = useState<string>('')               // transient status (e.g. "Copied")
   const [launching, setLaunching] = useState<string>('')       // path of the item playing the launch effect
@@ -338,8 +345,14 @@ function App() {
       .catch((err) => setError(String(err)))
   }
 
+  // Copy fills both clipboards: the Windows one, so the files can be pasted
+  // into Explorer, and koba's own, so Ctrl+V here duplicates them. Remembering
+  // it locally is what makes the second half work — the Windows clipboard is
+  // readable from the webview only as text, and a paste has to know it is a
+  // copy rather than a move.
   const doCopyFile = (items: Entry[]) => {
     setMenu(null)
+    setClip({ mode: 'copy', paths: items.map((e) => e.path) })
     KobaService.CopyToClipboard(items.map((e) => e.path))
       .then(() => showToast(items.length === 1 ? 'Copied file' : `Copied ${items.length} files`))
       .catch((err) => setError(String(err)))
@@ -395,16 +408,24 @@ function App() {
   // cut here, navigate anywhere, paste — needs this.
   const doCut = (items: Entry[]) => {
     setMenu(null)
-    setCutPaths(items.map((e) => e.path))
+    setClip({ mode: 'cut', paths: items.map((e) => e.path) })
     showToast('Cut ' + describe(items))
   }
 
+  // A cut is spent by its paste — the items are somewhere else now, so pasting
+  // again would fail. A copy is not: Explorer lets one copy be pasted into
+  // several folders, and so does this.
   const doPaste = () => {
     setMenu(null)
-    if (cutPaths.length === 0) return
-    const srcs = cutPaths
-    setCutPaths([])
-    doMove(srcs, filesPath)
+    if (!clip) return
+    if (clip.mode === 'copy') {
+      KobaService.Copy(clip.paths, filesPath)
+        .then(reload)
+        .catch((err) => { reload(); setError(String(err)) })
+      return
+    }
+    setClip(null)
+    doMove(clip.paths, filesPath)
   }
 
   const doMove = (srcs: string[], destDir: string) => {
@@ -450,7 +471,8 @@ function App() {
       return
     }
     // Ctrl+X cuts for a later paste elsewhere, Ctrl+C copies the files
-    // themselves to the clipboard (Files only); Escape clears both.
+    // themselves — to the Windows clipboard and to koba's, so Ctrl+V here
+    // duplicates them (Files only); Escape clears whichever is pending.
     if (tab === 'Files' && e.ctrlKey && (e.key === 'x' || e.key === 'X')) {
       e.preventDefault()
       doCut(targets)
@@ -466,9 +488,9 @@ function App() {
       setSelected(new Set(entries.map((en) => en.path)))
       return
     }
-    if (e.key === 'Escape' && (cutPaths.length > 0 || selected.size > 0)) {
+    if (e.key === 'Escape' && (clip || selected.size > 0)) {
       e.preventDefault()
-      setCutPaths([])
+      setClip(null)
       setSelected(new Set())
       return
     }
@@ -552,15 +574,16 @@ function App() {
   // Ctrl+V, scoped to the tab it happens on: on Apps it runs the active
   // app with the clipboard text as its first argument (e.g. "copy full
   // path" in Files, then paste onto an editor shortcut); on Files it completes
-  // a cut. Ignored while a rename/modal has focus, so those keep normal paste.
-  const pasteRef = useRef({ tab, entries, activeIndex, busy: false, launch: launchAndHide, hasCut: false, paste: () => {} })
+  // a cut or a copy. Ignored while a rename/modal has focus, so those keep
+  // normal paste.
+  const pasteRef = useRef({ tab, entries, activeIndex, busy: false, launch: launchAndHide, hasClip: false, paste: () => {} })
   pasteRef.current = {
     tab,
     entries,
     activeIndex,
     busy: Boolean(renamePath) || Boolean(confirmDel) || Boolean(newFolder),
     launch: launchAndHide,
-    hasCut: cutPaths.length > 0,
+    hasClip: clip !== null,
     paste: doPaste,
   }
   useEffect(() => {
@@ -568,7 +591,7 @@ function App() {
       const st = pasteRef.current
       if (st.busy) return
       if (st.tab === 'Files') {
-        if (!st.hasCut) return
+        if (!st.hasClip) return
         e.preventDefault()
         st.paste()
         return
@@ -684,7 +707,7 @@ function App() {
             return (
               <li key={entry.path}>
                 <button
-                  className={`item ${i === activeIndex ? 'is-active' : ''} ${selected.has(entry.path) ? 'is-selected' : ''} ${dropFolder === entry.path ? 'is-drop' : ''} ${launching === entry.path ? 'is-launching' : ''} ${cutPaths.includes(entry.path) ? 'is-cut' : ''}`}
+                  className={`item ${i === activeIndex ? 'is-active' : ''} ${selected.has(entry.path) ? 'is-selected' : ''} ${dropFolder === entry.path ? 'is-drop' : ''} ${launching === entry.path ? 'is-launching' : ''} ${clip?.mode === 'cut' && clip.paths.includes(entry.path) ? 'is-cut' : ''}`}
                   tabIndex={-1}
                   aria-selected={selected.has(entry.path) || i === activeIndex}
                   // Ctrl-click toggles one item, Shift-click takes a range from
@@ -950,7 +973,7 @@ function App() {
                     name field, so it applies to the item clicked. */}
                 <li><button onClick={() => startRename(menu.entry)}>Rename<span className="ctxkey">F2</span></button></li>
                 <li><button onClick={() => doCut(targetsFor(menu.entry))}>Cut<span className="ctxkey">Ctrl+X</span></button></li>
-                {cutPaths.length > 0 && (
+                {clip && (
                   <li><button onClick={doPaste}>Paste here<span className="ctxkey">Ctrl+V</span></button></li>
                 )}
                 <li><button onClick={() => doCopyFile(targetsFor(menu.entry))}>Copy<span className="ctxkey">Ctrl+C</span></button></li>

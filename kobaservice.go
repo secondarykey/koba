@@ -610,6 +610,83 @@ func (s *KobaService) moveOne(srcPath, destDir string) error {
 	return os.Rename(srcPath, dest)
 }
 
+// Copy duplicates the given items into destDir. Everything stays inside the
+// working directory, and the failures are gathered rather than aborting, for
+// the same reason Move does it.
+//
+// Unlike Move, a name already taken is not a failure: the copy lands as
+// "name (2)". Copying an item into the folder it already lives in is the way
+// Explorer duplicates a file, and it would be a collision every time.
+func (s *KobaService) Copy(srcPaths []string, destDir string) error {
+	var failures []string
+	for _, srcPath := range srcPaths {
+		if err := s.copyOne(srcPath, destDir); err != nil {
+			failures = append(failures, err.Error())
+		}
+	}
+	if len(failures) > 0 {
+		return fmt.Errorf("%s", strings.Join(failures, "\n"))
+	}
+	return nil
+}
+
+// copyOne copies a single item (file or folder) into destDir under a free name.
+func (s *KobaService) copyOne(srcPath, destDir string) error {
+	if err := s.validatePath(srcPath); err != nil {
+		return err
+	}
+	if err := s.validatePath(destDir); err != nil {
+		return err
+	}
+	info, err := os.Stat(destDir)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("destination is not a folder")
+	}
+	// A folder copied into its own subtree would copy what it is writing, over
+	// and over. Moving one is rejected for a different reason but by the same
+	// test, so the message is the only thing that differs.
+	if isSubPath(srcPath, destDir) {
+		return fmt.Errorf("cannot copy a folder into itself")
+	}
+	return copyTree(srcPath, uniquePath(filepath.Join(destDir, filepath.Base(srcPath))))
+}
+
+// copyTree copies src to dest, recursing into directories. dest is expected to
+// be free — copyOne picks it with uniquePath — so nothing here merges into an
+// existing tree.
+func copyTree(src, dest string) error {
+	info, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+	switch {
+	case info.IsDir():
+		if err := os.Mkdir(dest, info.Mode().Perm()); err != nil {
+			return err
+		}
+		children, err := os.ReadDir(src)
+		if err != nil {
+			return err
+		}
+		for _, child := range children {
+			if err := copyTree(filepath.Join(src, child.Name()), filepath.Join(dest, child.Name())); err != nil {
+				return err
+			}
+		}
+		return nil
+	case info.Mode().IsRegular():
+		return copyFile(src, dest)
+	default:
+		// Symlinks, devices, and the like. A launcher's working directory is
+		// files and folders; anything else is left where it is rather than
+		// guessed at.
+		return fmt.Errorf("%s is not a file or a folder", filepath.Base(src))
+	}
+}
+
 // CreateFolder creates a new sub-folder named name inside parentDir and returns
 // its absolute path. parentDir stays inside the working directory.
 func (s *KobaService) CreateFolder(parentDir, name string) (string, error) {

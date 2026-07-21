@@ -65,6 +65,16 @@ headless HTTP server (no native GUI).
   a folder in the grid or onto an ancestor breadcrumb, or — for destinations a drag
   cannot reach, since only the current folder's children and its ancestors are on screen
   — by **`Ctrl+X` … navigate … `Ctrl+V`** (`Escape` cancels; the cut item is dimmed).
+  **`Ctrl+C` … `Ctrl+V` duplicates** the same way. One `clip` state (`{mode, paths}`)
+  holds both, so `Ctrl+V` has one thing to look at and the dimming can apply to a cut
+  only. The two differ in what a paste spends: a **cut is consumed** by its paste (the
+  items are elsewhere now, so pasting again would just fail) while a **copy survives**,
+  as it does in Explorer, and can be pasted into several folders. `Ctrl+C` fills
+  **both clipboards** — Windows' (so the files paste into Explorer) and koba's — since
+  the webview can only read the Windows clipboard as text and a paste has to know
+  whether it is completing a move or a duplicate. A copy whose name is taken lands as
+  `name (2)` rather than failing: copying into the folder an item already lives in is
+  how Explorer duplicates a file, and that collides every time.
 - **Apps operations.** Categories can be switched from the keyboard (`Ctrl+↑` / `Ctrl+↓`,
   which also opens the panel). **Rule for the `+` buttons: a `+` adds to the surface it
   sits on.** The `+` floating over the grid's bottom-right corner (`.fab`) adds what
@@ -233,15 +243,20 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `List`, `ListDir`, `Open`,
   `IconSize`, `SetIconSize`, `IconResolution`, `SetIconResolution`, `IconResolutions`,
   `RecommendedIconResolution`, `AlwaysOnTop`, `SetAlwaysOnTop`, `Transparent`,
-  `SetTransparent`, `Hotkey`, `DefaultHotkey`, `SetHotkey`, plus the Explorer/launch operations `Rename`, `Move`, `CreateFolder`,
+  `SetTransparent`, `Hotkey`, `DefaultHotkey`, `SetHotkey`, plus the Explorer/launch operations `Rename`, `Move`, `Copy`, `CreateFolder`,
   `Delete`, `CopyToClipboard`, `CopyText`, `Properties`, `RunWith`, `AddShortcut`.
-  `Move`, `Delete`
+  `Move`, `Copy`, `Delete`
   and `CopyToClipboard` take **slices** (the Files grid is multi-select) and differ in
   how they fail: `Delete` and `CopyToClipboard` validate everything up front so a
-  protected or out-of-tree path stops the whole operation, while `Move` attempts each
-  item and reports the failures together — one name collision should not strand the
-  rest of a selection, and the caller re-lists either way. Everything else
-  (icon cache, `warm`, `rootDir`, `moveOne`, `validatePath`, `registerDropped`, `dropDestination`,
+  protected or out-of-tree path stops the whole operation, while `Move` and `Copy`
+  attempt each
+  item and report the failures together — one name collision should not strand the
+  rest of a selection, and the caller re-lists either way. `Copy` differs from `Move`
+  on collisions, though: it takes a free name from `uniquePath` instead of failing,
+  since copying into the folder an item already lives in is how a file gets
+  duplicated. Everything else
+  (icon cache, `warm`, `rootDir`, `moveOne`, `copyOne`, `copyTree`, `validatePath`,
+  `registerDropped`, `dropDestination`,
   `migrateLegacyApps`, `displayName`, the
   `validName`/`uniquePath`/`pathsEqual`/`isSubPath` helpers) is unexported so it is
   **not** bound to JS. Every path argument is confined to the working dir by
