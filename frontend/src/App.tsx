@@ -627,34 +627,20 @@ function App() {
         )}
         <div className="nav-spacer" />
         {tab === 'Programs' && (
-          <>
-            <button
-              className="winbtn addshortcut"
-              onClick={() =>
-                KobaService.AddShortcut(selectedCat)
-                  .then((name) => { if (name) { reload(); showToast('Added ' + name) } })
-                  .catch((err) => setError(String(err)))
-              }
-              aria-label="add shortcut"
-              title="Add shortcut from an .exe"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-            </button>
-            <button
-              className={`winbtn cats-toggle ${catsOpen ? 'is-active' : ''}`}
-              onClick={() => setCatsOpen((v) => !v)}
-              aria-label="toggle categories"
-              aria-pressed={catsOpen}
-              title={catsOpen ? 'Hide categories' : 'Show categories'}
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" />
-                <line x1="3" y1="6" x2="3.01" y2="6" /><line x1="3" y1="12" x2="3.01" y2="12" /><line x1="3" y1="18" x2="3.01" y2="18" />
-              </svg>
-            </button>
-          </>
+          <button
+            className="winbtn addshortcut"
+            onClick={() =>
+              KobaService.AddShortcut(selectedCat)
+                .then((name) => { if (name) { reload(); showToast('Added ' + name) } })
+                .catch((err) => setError(String(err)))
+            }
+            aria-label="add shortcut"
+            title="Add shortcut from an .exe"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          </button>
         )}
         <button className="winbtn hidebtn" onClick={hideWithEffect} aria-label="hide" title="Hide to tray">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -681,6 +667,17 @@ function App() {
       {tab === 'Programs' ? (
         <main className="content programs-layout">
           <div className="grid-wrap">{gridRegion}</div>
+          {/* Pull-tab on the right edge, vertically centred: the way in and out
+              of the category panel. It rides along as the panel slides open. */}
+          <button
+            className={`cat-handle ${catsOpen ? 'is-open' : ''}`}
+            onClick={() => setCatsOpen((v) => !v)}
+            aria-label={catsOpen ? 'Hide categories' : 'Show categories'}
+            aria-expanded={catsOpen}
+            title={catsOpen ? 'Hide categories' : 'Show categories  (Ctrl+↑ / ↓)'}
+          >
+            {catsOpen ? '▶' : '◀'}
+          </button>
           {catsOpen && (
             <aside className="catlist">
               <div className="catlist-title">

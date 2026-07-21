@@ -20,7 +20,8 @@ headless HTTP server (no native GUI).
   plain `setTab` to the same value would otherwise change no state and not reload.
 - **Programs categories.** Sub-directories directly under `Programs/` are treated as
   selectable **categories** shown in a right-side panel. The panel is collapsible and
-  **collapsed by default** (toggle in the tab bar). A category's grid shows only the
+  **collapsed by default**, opened by a **◀ pull-tab centred on the right edge**
+  (`.cat-handle`); it slides open (width/opacity keyframes) with the tab riding along. A category's grid shows only the
   shortcuts (sub-dirs are categories, not grid items). `.lnk` extensions are hidden.
 - **Files navigation.** Double-clicking a sub-directory descends into it; a breadcrumb
   trail navigates back up. Files open in their default app.

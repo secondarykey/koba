@@ -298,27 +298,90 @@ body {
 
 /* --- Programs two-pane layout (main grid + right category list) --- */
 .programs-layout {
+  position: relative; /* anchors the category pull-tab */
   display: flex;
   padding: 0;
   overflow: hidden;
+}
+
+/* Pull-tab for the category panel: right edge, vertically centred. It slides
+   left in step with the panel, so it always sits against the panel's edge. */
+.cat-handle {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 58px;
+  padding: 0;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-right: none;
+  border-radius: 8px 0 0 8px;
+  cursor: pointer;
+  --wails-draggable: no-drag;
+  transition: right 180ms cubic-bezier(0.16, 1, 0.3, 1), color 0.15s, background 0.15s;
+}
+
+.cat-handle:hover {
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+.cat-handle.is-open {
+  right: 200px; /* the panel's width */
 }
 
 .grid-wrap {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: 20px;
+  padding: 20px 26px 20px 20px; /* extra on the right to clear the pull-tab */
 }
 
 .catlist {
   width: 200px;
   flex-shrink: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 16px 12px;
   border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   gap: 4px;
+  /* Slides open from the right edge, in step with the pull-tab. */
+  animation: catlist-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes catlist-in {
+  from {
+    width: 0;
+    padding-left: 0;
+    padding-right: 0;
+    opacity: 0;
+  }
+  to {
+    width: 200px;
+    padding-left: 12px;
+    padding-right: 12px;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .catlist {
+    animation: none;
+  }
+  .cat-handle {
+    transition: none;
+  }
 }
 
 .catlist-title {
