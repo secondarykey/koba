@@ -80,9 +80,9 @@ headless HTTP server (no native GUI).
   tray **Exit** quits). The window is **frameless**, **transparent** (desktop shows
   through), and **always-on-top**.
 
-The Go module is still named `changeme` (the Wails template default); this is why
-frontend imports read `from "../bindings/changeme"`. Renaming the module means
-regenerating bindings.
+The Go module is named `koba`, which is what makes frontend imports read
+`from "../bindings/koba"` — the bindings directory is named after the module, so
+renaming it again means regenerating them and fixing every import.
 
 ## Commands
 
@@ -208,8 +208,10 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   area's empty space drag the window, with an explicit `no-drag` list for
   everything interactive (items, categories, breadcrumbs, menus, modals) since
   the property is inherited through the computed style.
-- `frontend/bindings/` — **generated code, do not edit by hand.** Regenerated from the
-  Go services by `wails3 generate bindings`.
+- `frontend/bindings/` — **generated code, do not edit by hand, and not in git**
+  (`.gitignore`). Regenerated from the Go services by `wails3 generate bindings`, which
+  every build already runs — so a fresh clone has no `bindings/` until the first build,
+  and `tsc` on its own will fail there until one has happened.
 - `data-wml-*` attributes (e.g. `data-wml-openURL`) are Wails Markup Language handlers;
   `WML.Reload()` must be called after render to bind them.
 - Vite dev server runs on port **9245** (`WAILS_VITE_PORT`), host `127.0.0.1`, strictPort.

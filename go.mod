@@ -1,4 +1,4 @@
-module changeme
+module koba
 
 go 1.25.0
 

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { Window, Events } from '@wailsio/runtime'
-import { KobaService } from '../bindings/changeme'
-import type { Entry } from '../bindings/changeme'
+import { KobaService } from '../bindings/koba'
+import type { Entry } from '../bindings/koba'
 
 type DropResult = { added?: string[]; errors?: string[]; ranApp?: string }
 
@@ -81,7 +81,6 @@ function App() {
     toastTimer.current = window.setTimeout(() => setToast(''), 1600)
   }
 
-  // Resolve both category roots once.
   // Resolve the two category roots. Everything else keys off them, so re-running
   // this is what makes the grid follow a working directory change.
   const resolveRoots = useCallback(() => {

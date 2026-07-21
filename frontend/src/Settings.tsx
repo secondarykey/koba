@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Window } from '@wailsio/runtime'
-import { KobaService } from '../bindings/changeme'
+import { KobaService } from '../bindings/koba'
 
 type Status = { kind: 'idle' | 'saved' | 'error'; text: string }
 
