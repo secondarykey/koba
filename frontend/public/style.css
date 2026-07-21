@@ -486,6 +486,12 @@ body {
   border-color: rgba(110, 168, 255, 0.4);
 }
 
+/* Highlighted while a shortcut is dragged over it (drop = move here). */
+.cat.is-drop {
+  background: rgba(110, 168, 255, 0.22);
+  border-color: var(--accent);
+}
+
 .grid {
   list-style: none;
   margin: 0;

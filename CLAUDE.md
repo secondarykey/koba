@@ -58,6 +58,9 @@ headless HTTP server (no native GUI).
   `.fab`s are overlays, so they take no room from the icons, and the Programs one
   slides left when the panel opens. The create-directory prompt is shared, carrying its
   target directory and title.
+  Shortcuts are **moved between categories by dragging** them onto a category in the
+  panel; dragging over the closed pull-tab opens the panel mid-drag. A drop back into
+  the item's own directory is a no-op rather than an error.
   **Pasting text** (`Ctrl+V`) runs the active program with the clipboard text as its
   first argument (a window-level `paste` listener → `RunWith`), so "copy full path" in
   Files then paste onto an editor opens that file. Suppressed while a rename/modal is up.

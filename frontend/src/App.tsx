@@ -283,6 +283,9 @@ function App() {
 
   const doMove = (src: string, destDir: string) => {
     setDragPath(''); setDropFolder('')
+    // Dropping something back where it already lives is a no-op, not an error.
+    const parent = src.replace(/[\\/][^\\/]+$/, '')
+    if (parent.toLowerCase() === destDir.toLowerCase()) return
     KobaService.Move(src, destDir)
       .then(reload)
       .catch((err) => setError(String(err)))
@@ -519,10 +522,10 @@ function App() {
                   onDoubleClick={() => { if (!renaming) activate(entry) }}
                   onContextMenu={(e) => openItemMenu(e, entry, i)}
                   title={entry.path}
-                  // Internal drag to move (Files only).
-                  draggable={tab === 'Files' && !renaming}
+                  // Internal drag to move: onto a folder in Files, onto a
+                  // category in Programs.
+                  draggable={!renaming}
                   onDragStart={(e) => {
-                    if (tab !== 'Files') return
                     setDragPath(entry.path)
                     e.dataTransfer.setData('text/plain', entry.path)
                     e.dataTransfer.effectAllowed = 'move'
@@ -680,6 +683,9 @@ function App() {
             aria-label={catsOpen ? 'Hide categories' : 'Show categories'}
             aria-expanded={catsOpen}
             title={catsOpen ? 'Hide categories' : 'Show categories  (Ctrl+↑ / ↓)'}
+            // Dragging a shortcut onto the closed tab opens the panel, so it
+            // can be dropped on a category without breaking off the drag.
+            onDragOver={(e) => { if (dragPath) { e.preventDefault(); setCatsOpen(true) } }}
           >
             {catsOpen ? '▶' : '◀'}
           </button>
@@ -708,9 +714,22 @@ function App() {
               {catItems.map((c) => (
                 <button
                   key={c.path}
-                  className={`cat ${selectedCat === c.path ? 'is-active' : ''}`}
+                  className={`cat ${selectedCat === c.path ? 'is-active' : ''} ${dropFolder === c.path ? 'is-drop' : ''}`}
                   onClick={() => setSelectedCat(c.path)}
                   title={c.name}
+                  // Dropping a shortcut on a category moves it there.
+                  onDragOver={(e) => {
+                    if (!dragPath) return
+                    e.preventDefault()
+                    e.dataTransfer.dropEffect = 'move'
+                    setDropFolder(c.path)
+                  }}
+                  onDragLeave={() => { if (dropFolder === c.path) setDropFolder('') }}
+                  onDrop={(e) => {
+                    if (!dragPath) return
+                    e.preventDefault()
+                    doMove(dragPath, c.path)
+                  }}
                 >
                   {c.name}
                 </button>
