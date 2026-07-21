@@ -41,8 +41,9 @@ headless HTTP server (no native GUI).
   `Programs/`, others → `Files/` (or the currently-open Files sub-dir). Duplicates error.
   Dropping files **onto a specific Program item** instead runs that program with the
   dropped files as arguments (then hides), via a per-item `data-koba-program` drop target.
-- **Files Explorer operations.** Right-click opens a context menu (Rename / Copy / Copy
-  full path / Delete / New folder / Properties); `F2` renames the active item inline,
+- **Files Explorer operations.** Right-clicking an **item** opens a context menu (Rename /
+  Copy / Copy full path / Delete / Properties — creating a folder belongs to the `+`, not
+  to a menu hanging off a file); `F2` renames the active item inline,
   `Delete` removes it, `Alt+Enter` opens the native **properties sheet**
   (`ShellExecuteEx` + the `properties` verb). Delete goes to the **Recycle Bin** after an
   in-app confirmation. Items are moved by **dragging** them onto a folder in the grid or

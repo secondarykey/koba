@@ -28,7 +28,7 @@ const WINDOW_IN_MS = 220
 const WINDOW_OUT_MS = 160
 
 type CatItem = { name: string; path: string }
-type Menu = { x: number; y: number; entry: Entry | null }
+type Menu = { x: number; y: number; entry: Entry }
 
 // Split a path into its non-empty segments, accepting either separator.
 function splitSegments(path: string): string[] {
@@ -485,12 +485,6 @@ function App() {
     setMenu({ x: e.clientX, y: e.clientY, entry })
   }
 
-  const openBackgroundMenu = (e: React.MouseEvent) => {
-    if (tab !== 'Files') return
-    e.preventDefault()
-    setMenu({ x: e.clientX, y: e.clientY, entry: null })
-  }
-
   const emptyState = () => {
     if (tab === 'Files') {
       return inSubdir
@@ -726,7 +720,7 @@ function App() {
           )}
         </main>
       ) : (
-        <main className="content files-layout" onContextMenu={openBackgroundMenu}>
+        <main className="content files-layout">
           <div className="grid-wrap">{gridRegion}</div>
           {/* Same corner, same rule as Programs: adds what this grid holds —
               here a folder (files themselves arrive by drag & drop). */}
@@ -748,25 +742,20 @@ function App() {
       {/* Right-click context menu (Files). */}
       {menu && (
         <ul className="ctxmenu" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
-          {menu.entry ? (
-            tab === 'Files' ? (
-              <>
-                <li><button onClick={() => startRename(menu.entry!)}>Rename<span className="ctxkey">F2</span></button></li>
-                <li><button onClick={() => doCopyFile(menu.entry!)}>Copy</button></li>
-                <li><button onClick={() => doCopyPath(menu.entry!)}>Copy full path</button></li>
-                <li><button className="danger" onClick={() => { const en = menu.entry!; setMenu(null); setConfirmDel(en) }}>Delete<span className="ctxkey">Del</span></button></li>
+          {tab === 'Files' ? (
+            <>
+                <li><button onClick={() => startRename(menu.entry)}>Rename<span className="ctxkey">F2</span></button></li>
+                <li><button onClick={() => doCopyFile(menu.entry)}>Copy</button></li>
+                <li><button onClick={() => doCopyPath(menu.entry)}>Copy full path</button></li>
+                <li><button className="danger" onClick={() => { const en = menu.entry; setMenu(null); setConfirmDel(en) }}>Delete<span className="ctxkey">Del</span></button></li>
                 <li className="ctxsep" />
-                <li><button onClick={() => promptNewFolder(filesPath, 'New folder')}>New folder</button></li>
-                <li><button onClick={() => doProperties(menu.entry!)}>Properties<span className="ctxkey">Alt+Enter</span></button></li>
-              </>
-            ) : (
-              <>
-                <li><button onClick={() => startRename(menu.entry!)}>Rename<span className="ctxkey">F2</span></button></li>
-                <li><button onClick={() => doProperties(menu.entry!)}>Properties<span className="ctxkey">Alt+Enter</span></button></li>
-              </>
-            )
+                <li><button onClick={() => doProperties(menu.entry)}>Properties<span className="ctxkey">Alt+Enter</span></button></li>
+            </>
           ) : (
-            <li><button onClick={() => promptNewFolder(filesPath, 'New folder')}>New folder</button></li>
+            <>
+              <li><button onClick={() => startRename(menu.entry)}>Rename<span className="ctxkey">F2</span></button></li>
+              <li><button onClick={() => doProperties(menu.entry)}>Properties<span className="ctxkey">Alt+Enter</span></button></li>
+            </>
           )}
         </ul>
       )}
