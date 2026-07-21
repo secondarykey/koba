@@ -315,7 +315,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 15px;
+  width: 14px; /* stays within the grid's 20px right gutter */
   height: 58px;
   padding: 0;
   font-size: 9px;
@@ -343,7 +343,9 @@ body {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: 20px 26px 20px 20px; /* extra on the right to clear the pull-tab */
+  /* The pull-tab is an overlay and sits inside this 20px gutter, so it costs
+     the grid no room and the column count never changes because of it. */
+  padding: 20px;
 }
 
 .catlist {
