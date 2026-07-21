@@ -30,7 +30,11 @@ headless HTTP server (no native GUI).
   `Ctrl+↑ / ↓` hint sits **inside** the scroller rather than pinned under it: a short
   panel needs that row for a category. The selected category is scrolled into view on
   every change, the way the grid does it for its active item — the highlight is the
-  only thing saying which category is current, and the panel scrolls. A category's grid shows only the
+  only thing saying which category is current, and the panel scrolls. A panel that
+  `Ctrl+↑ / ↓` **opened itself** closes itself again on the next plain arrow in the
+  grid (`catsAutoOpened`): the detour is over, the category is chosen, and the panel is
+  covering the icons. One the user opened — the pull-tab, or clicking a category —
+  is theirs and stays. A category's grid shows only the
   shortcuts (sub-dirs are categories, not grid items). `.lnk` extensions are hidden.
 - **Files navigation.** Double-clicking a sub-directory descends into it; a breadcrumb
   trail navigates back up. Files open in their default app.

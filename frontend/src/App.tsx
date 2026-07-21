@@ -512,6 +512,11 @@ function App() {
       default: return
     }
     e.preventDefault()
+    // Back in the grid: put away a panel that only opened to cycle categories.
+    if (catsAutoOpened.current) {
+      catsAutoOpened.current = false
+      setCatsOpen(false)
+    }
     if (next < 0 || next >= entries.length) return
     if (tab === 'Files' && e.shiftKey) selectRange(next)
     else selectOnly(entries[next], next)
@@ -546,11 +551,18 @@ function App() {
     selectedCatRef.current?.scrollIntoView({ block: 'nearest' })
   }, [selectedCat, catsOpen, catItems.length])
 
+  // Whether the category panel is open only because Ctrl+↑/↓ opened it. That
+  // detour ends the moment a plain arrow moves the grid again, and a panel
+  // that opened itself then closes itself — it is covering the icons, and the
+  // category it was there to show is already chosen. One the user opened, by
+  // the pull-tab or by clicking a category, is theirs and stays put.
+  const catsAutoOpened = useRef(false)
+
   // Window-level keyboard shortcuts: Ctrl+Left/Right switch tab, and (on
   // Apps) Ctrl+Up/Down cycle categories, opening the panel. A ref keeps the
   // listener free of stale state.
-  const navRef = useRef({ tab, catItems, selectedCat, selectTab })
-  navRef.current = { tab, catItems, selectedCat, selectTab }
+  const navRef = useRef({ tab, catItems, selectedCat, selectTab, catsOpen })
+  navRef.current = { tab, catItems, selectedCat, selectTab, catsOpen }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const st = navRef.current
@@ -573,6 +585,9 @@ function App() {
       const idx = Math.max(0, st.catItems.findIndex((c) => c.path === st.selectedCat))
       const delta = e.key === 'ArrowDown' ? 1 : -1
       const next = st.catItems[(idx + delta + st.catItems.length) % st.catItems.length]
+      // Remember that this opened the panel, so going back to the grid can
+      // close it again. A panel the user opened is theirs, and stays.
+      if (!st.catsOpen) catsAutoOpened.current = true
       setCatsOpen(true)
       setSelectedCat(next.path)
     }
@@ -930,7 +945,7 @@ function App() {
               of the category panel. It rides along as the panel slides open. */}
           <button
             className={`cat-handle ${catsOpen ? 'is-open' : ''}`}
-            onClick={() => setCatsOpen((v) => !v)}
+            onClick={() => { catsAutoOpened.current = false; setCatsOpen((v) => !v) }}
             aria-label={catsOpen ? 'Hide categories' : 'Show categories'}
             aria-expanded={catsOpen}
             title={catsOpen ? 'Hide categories' : 'Show categories  (Ctrl+↑ / ↓)'}
@@ -955,7 +970,7 @@ function App() {
                 </button>
                 <button
                   className="catlist-close"
-                  onClick={() => setCatsOpen(false)}
+                  onClick={() => { catsAutoOpened.current = false; setCatsOpen(false) }}
                   aria-label="collapse categories"
                   title="Collapse"
                 >
@@ -971,7 +986,7 @@ function App() {
                   key={c.path}
                   ref={selectedCat === c.path ? selectedCatRef : undefined}
                   className={`cat ${selectedCat === c.path ? 'is-active' : ''} ${dropFolder === c.path ? 'is-drop' : ''}`}
-                  onClick={() => setSelectedCat(c.path)}
+                  onClick={() => { catsAutoOpened.current = false; setSelectedCat(c.path) }}
                   title={c.name}
                   // Dropping a shortcut on a category moves it there.
                   onDragOver={(e) => {
