@@ -46,8 +46,10 @@ headless HTTP server (no native GUI).
   to a menu hanging off a file); `F2` renames the active item inline,
   `Delete` removes it, `Alt+Enter` opens the native **properties sheet**
   (`ShellExecuteEx` + the `properties` verb). Delete goes to the **Recycle Bin** after an
-  in-app confirmation. Items are moved by **dragging** them onto a folder in the grid or
-  onto an ancestor breadcrumb.
+  in-app confirmation. Items (files **and folders**) are moved by **dragging** them onto
+  a folder in the grid or onto an ancestor breadcrumb, or — for destinations a drag
+  cannot reach, since only the current folder's children and its ancestors are on screen
+  — by **`Ctrl+X` … navigate … `Ctrl+V`** (`Escape` cancels; the cut item is dimmed).
 - **Programs operations.** Categories can be switched from the keyboard (`Ctrl+↑` / `Ctrl+↓`,
   which also opens the panel). **Rule for the `+` buttons: a `+` adds to the surface it
   sits on.** The `+` floating over the grid's bottom-right corner (`.fab`) adds what
@@ -61,9 +63,10 @@ headless HTTP server (no native GUI).
   Shortcuts are **moved between categories by dragging** them onto a category in the
   panel; dragging over the closed pull-tab opens the panel mid-drag. A drop back into
   the item's own directory is a no-op rather than an error.
-  **Pasting text** (`Ctrl+V`) runs the active program with the clipboard text as its
-  first argument (a window-level `paste` listener → `RunWith`), so "copy full path" in
-  Files then paste onto an editor opens that file. Suppressed while a rename/modal is up.
+  **`Ctrl+V` is scoped to the tab** (one window-level `paste` listener): on Programs it
+  runs the active program with the clipboard text as its first argument (→ `RunWith`),
+  so "copy full path" in Files then paste onto an editor opens that file; on Files it
+  completes a cut. Suppressed while a rename/modal is up.
 - **Tray + hotkey + window.** Starts hidden in the system tray; `Ctrl+Alt+K` toggles
   show/hide globally; the ✕ button and window-close both hide to the tray (only the
   tray **Exit** quits). The window is **frameless**, **transparent** (desktop shows

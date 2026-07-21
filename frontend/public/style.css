@@ -538,6 +538,11 @@ body {
   box-shadow: 0 0 0 2px rgba(110, 168, 255, 0.35);
 }
 
+/* Cut and awaiting a paste — dimmed, as Explorer does. */
+.item.is-cut {
+  opacity: 0.45;
+}
+
 .item-icon {
   display: flex;
   align-items: center;

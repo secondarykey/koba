@@ -64,6 +64,7 @@ function App() {
   const [newFolder, setNewFolder] = useState<{ parent: string; title: string } | null>(null)
   const [newFolderName, setNewFolderName] = useState<string>('')
   const [dragPath, setDragPath] = useState<string>('')         // internal drag source (move)
+  const [cutPath, setCutPath] = useState<string>('')           // item cut with Ctrl+X, pending paste
   const [dropFolder, setDropFolder] = useState<string>('')     // folder highlighted as drop target
   const [toast, setToast] = useState<string>('')               // transient status (e.g. "Copied")
   const [launching, setLaunching] = useState<string>('')       // path of the item playing the launch effect
@@ -281,6 +282,23 @@ function App() {
     setNewFolder({ parent, title })
   }
 
+  // Cut & paste complements dragging: a drag can only reach what is on screen
+  // (a sub-folder or an ancestor crumb), so moving into a different branch —
+  // cut here, navigate anywhere, paste — needs this.
+  const doCut = (entry: Entry) => {
+    setMenu(null)
+    setCutPath(entry.path)
+    showToast('Cut ' + entry.name)
+  }
+
+  const doPaste = () => {
+    setMenu(null)
+    if (!cutPath) return
+    const src = cutPath
+    setCutPath('')
+    doMove(src, filesPath)
+  }
+
   const doMove = (src: string, destDir: string) => {
     setDragPath(''); setDropFolder('')
     // Dropping something back where it already lives is a no-op, not an error.
@@ -318,6 +336,18 @@ function App() {
       setConfirmDel(active)
       return
     }
+    // Ctrl+X cuts for a later paste elsewhere (Files); Escape clears it.
+    if (tab === 'Files' && e.ctrlKey && (e.key === 'x' || e.key === 'X')) {
+      e.preventDefault()
+      doCut(active)
+      return
+    }
+    if (e.key === 'Escape' && cutPath) {
+      e.preventDefault()
+      setCutPath('')
+      return
+    }
+
     // Ctrl+arrows are window-level shortcuts (switch tab / category), so the
     // grid must not also move the active item.
     if (e.ctrlKey || e.altKey || e.metaKey) return
@@ -391,22 +421,30 @@ function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // Paste-to-run (Programs): pasting text runs the active program with that
-  // text as its first argument — e.g. "copy full path" in Files, switch to
-  // Programs, paste onto an editor shortcut to open the file with it. Ignored
-  // while a rename/modal has focus, so those keep normal paste behaviour.
-  const pasteRef = useRef({ tab, entries, activeIndex, busy: false, launch: launchAndHide })
+  // Ctrl+V, scoped to the tab it happens on: on Programs it runs the active
+  // program with the clipboard text as its first argument (e.g. "copy full
+  // path" in Files, then paste onto an editor shortcut); on Files it completes
+  // a cut. Ignored while a rename/modal has focus, so those keep normal paste.
+  const pasteRef = useRef({ tab, entries, activeIndex, busy: false, launch: launchAndHide, hasCut: false, paste: () => {} })
   pasteRef.current = {
     tab,
     entries,
     activeIndex,
     busy: Boolean(renamePath) || Boolean(confirmDel) || Boolean(newFolder),
     launch: launchAndHide,
+    hasCut: Boolean(cutPath),
+    paste: doPaste,
   }
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const st = pasteRef.current
-      if (st.tab !== 'Programs' || st.busy) return
+      if (st.busy) return
+      if (st.tab === 'Files') {
+        if (!st.hasCut) return
+        e.preventDefault()
+        st.paste()
+        return
+      }
       const program = st.entries[st.activeIndex]
       if (!program) return
       const text = e.clipboardData?.getData('text')?.trim()
@@ -515,7 +553,7 @@ function App() {
             return (
               <li key={entry.path}>
                 <button
-                  className={`item ${i === activeIndex ? 'is-active' : ''} ${dropFolder === entry.path ? 'is-drop' : ''} ${launching === entry.path ? 'is-launching' : ''}`}
+                  className={`item ${i === activeIndex ? 'is-active' : ''} ${dropFolder === entry.path ? 'is-drop' : ''} ${launching === entry.path ? 'is-launching' : ''} ${cutPath === entry.path ? 'is-cut' : ''}`}
                   tabIndex={-1}
                   aria-selected={i === activeIndex}
                   onClick={() => { setActiveIndex(i); gridRef.current?.focus() }}
@@ -764,6 +802,10 @@ function App() {
           {tab === 'Files' ? (
             <>
                 <li><button onClick={() => startRename(menu.entry)}>Rename<span className="ctxkey">F2</span></button></li>
+                <li><button onClick={() => doCut(menu.entry)}>Cut<span className="ctxkey">Ctrl+X</span></button></li>
+                {cutPath && (
+                  <li><button onClick={doPaste}>Paste here<span className="ctxkey">Ctrl+V</span></button></li>
+                )}
                 <li><button onClick={() => doCopyFile(menu.entry)}>Copy</button></li>
                 <li><button onClick={() => doCopyPath(menu.entry)}>Copy full path</button></li>
                 <li><button className="danger" onClick={() => { const en = menu.entry; setMenu(null); setConfirmDel(en) }}>Delete<span className="ctxkey">Del</span></button></li>
