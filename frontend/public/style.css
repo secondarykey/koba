@@ -60,13 +60,9 @@ html, body {
   margin: 0;
 }
 
-/* Frameless window: the 5px padding keeps the window edges free as resize
-   handles (content lives inside it). */
 #root {
   width: 100vw;
   height: 100vh;
-  padding: 5px;
-  box-sizing: border-box;
   overflow: hidden;
 }
 
