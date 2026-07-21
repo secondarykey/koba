@@ -37,12 +37,22 @@ type shFileOpStructW struct {
 
 // deleteToRecycleBin moves path to the Recycle Bin (undoable delete). The UI
 // asks for confirmation itself, so the Windows confirmation prompt is suppressed.
-func deleteToRecycleBin(path string) error {
-	from, err := windows.UTF16FromString(path)
-	if err != nil {
-		return err
+func deleteToRecycleBin(paths []string) error {
+	if len(paths) == 0 {
+		return nil
 	}
-	from = append(from, 0) // pFrom must be double-null terminated
+	// pFrom is a list of null-terminated names, itself null-terminated — so one
+	// call deletes the whole selection, and the Recycle Bin gets a single undo
+	// entry rather than one per file.
+	var from []uint16
+	for _, p := range paths {
+		u, err := windows.UTF16FromString(p)
+		if err != nil {
+			return err
+		}
+		from = append(from, u...)
+	}
+	from = append(from, 0)
 
 	op := shFileOpStructW{
 		wFunc:  foDelete,

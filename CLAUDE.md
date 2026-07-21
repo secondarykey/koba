@@ -42,6 +42,19 @@ headless HTTP server (no native GUI).
   `Apps/`, others → `Files/` (or the currently-open Files sub-dir). Duplicates error.
   Dropping files **onto a specific App item** instead runs that app with the
   dropped files as arguments (then hides), via a per-item `data-koba-app` drop target.
+- **Files multi-select.** The Files grid selects several items: click replaces the
+  selection, `Ctrl`+click toggles one, `Shift`+click and `Shift`+arrows take a range
+  from the anchor, `Ctrl+A` takes everything, `Escape` clears. Cut / Copy / Delete then
+  act on the selection. Two rules decide *what* an operation touches, and they differ
+  on purpose: the **context menu and drag** act on the whole selection only when the
+  item clicked is part of it (`targetsFor`), matching Explorer, so a right-click
+  outside the selection cannot act on it; **keyboard shortcuts** have no clicked item,
+  so they act on the selection whenever there is one (`selectionOr`) — Ctrl-clicking
+  the active item *off* leaves it focused but unselected, and `Delete` must not then
+  mean that one item. Selection and keyboard focus are separate: `is-selected` is the
+  fill, `is-active` the ring. The set holds **paths, not indices**, and is cleared
+  whenever the listing changes. Apps keeps the old single-active behaviour — the
+  helpers leave the set empty there and everything falls back to the active item.
 - **Files Explorer operations.** Right-clicking an **item** opens a context menu (Rename /
   Copy / Copy full path / Delete / Properties — creating a folder belongs to the `+`, not
   to a menu hanging off a file); `F2` renames the active item inline,
@@ -165,8 +178,13 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `List`, `ListDir`, `Open`,
   `IconSize`, `SetIconSize`, `IconResolution`, `SetIconResolution`, `IconResolutions`,
   `RecommendedIconResolution`, plus the Explorer/launch operations `Rename`, `Move`, `CreateFolder`,
-  `Delete`, `CopyToClipboard`, `CopyText`, `RunWith`, `AddShortcut`. Everything else
-  (icon cache, `warm`, `rootDir`, `validatePath`, `registerDropped`, `dropDestination`,
+  `Delete`, `CopyToClipboard`, `CopyText`, `RunWith`, `AddShortcut`. `Move`, `Delete`
+  and `CopyToClipboard` take **slices** (the Files grid is multi-select) and differ in
+  how they fail: `Delete` and `CopyToClipboard` validate everything up front so a
+  protected or out-of-tree path stops the whole operation, while `Move` attempts each
+  item and reports the failures together — one name collision should not strand the
+  rest of a selection, and the caller re-lists either way. Everything else
+  (icon cache, `warm`, `rootDir`, `moveOne`, `validatePath`, `registerDropped`, `dropDestination`,
   `migrateLegacyApps`, `displayName`, the
   `validName`/`uniquePath`/`pathsEqual`/`isSubPath` helpers) is unexported so it is
   **not** bound to JS. Every path argument is confined to the working dir by
@@ -193,7 +211,9 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   service's `persist`, which always writes the **whole** config — a setter that built
   its own `Config` would silently drop the other setting.
 - Platform helpers are build-tagged: `fileops_windows.go` (Recycle-Bin delete via
-  `SHFileOperationW`, clipboard + shortcut helpers via a hidden PowerShell one-liner),
+  `SHFileOperationW` — its `pFrom` is a double-null-terminated *list*, so a whole
+  selection goes in one call and lands in the Recycle Bin as a single undo entry —
+  clipboard + shortcut helpers via a hidden PowerShell one-liner),
   `shortcut_windows.go` (`.lnk` creation through `WScript.Shell`), `shell_windows.go`
   (`ShellExecuteW`, incl. `runWith` for launch-with-arguments), each with a `*_other.go`
   fallback so the project still compiles off Windows.

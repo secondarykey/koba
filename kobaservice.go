@@ -445,10 +445,30 @@ func (s *KobaService) Rename(path, newName string) error {
 	return os.Rename(path, dest)
 }
 
-// Move moves the item at srcPath into destDir. Both stay inside the working
-// directory. Moving an item onto its current location, or a folder into its own
-// subtree, is rejected, as is a name collision at the destination.
-func (s *KobaService) Move(srcPath, destDir string) error {
+// Move moves the given items into destDir. Everything stays inside the working
+// directory.
+//
+// Unlike Delete this is not all-or-nothing: each item is attempted and the
+// failures are reported together. One name collision in a selection of twenty
+// should not strand the other nineteen, and the caller re-lists afterwards, so
+// what moved is visible either way.
+func (s *KobaService) Move(srcPaths []string, destDir string) error {
+	var failures []string
+	for _, srcPath := range srcPaths {
+		if err := s.moveOne(srcPath, destDir); err != nil {
+			failures = append(failures, err.Error())
+		}
+	}
+	if len(failures) > 0 {
+		return fmt.Errorf("%s", strings.Join(failures, "\n"))
+	}
+	return nil
+}
+
+// moveOne moves a single item into destDir. Moving an item onto its current
+// location, or a folder into its own subtree, is rejected, as is a name
+// collision at the destination.
+func (s *KobaService) moveOne(srcPath, destDir string) error {
 	if err := s.validatePath(srcPath); err != nil {
 		return err
 	}
@@ -500,28 +520,41 @@ func (s *KobaService) CreateFolder(parentDir, name string) (string, error) {
 	return dest, nil
 }
 
-// Delete sends the item at path to the Recycle Bin. The working root and the two
-// category roots are protected from deletion. The frontend confirms first.
-func (s *KobaService) Delete(path string) error {
-	if err := s.validatePath(path); err != nil {
-		return err
+// Delete sends the given items to the Recycle Bin. The working root and the two
+// category roots are protected from deletion. Everything is checked before
+// anything is deleted, so a protected or out-of-tree path in the selection
+// stops the whole operation rather than half-completing it. The frontend
+// confirms first.
+func (s *KobaService) Delete(paths []string) error {
+	if len(paths) == 0 {
+		return nil
 	}
-	if s.isProtected(path) {
-		return fmt.Errorf("%s cannot be deleted", filepath.Base(path))
+	for _, path := range paths {
+		if err := s.validatePath(path); err != nil {
+			return err
+		}
+		if s.isProtected(path) {
+			return fmt.Errorf("%s cannot be deleted", filepath.Base(path))
+		}
 	}
-	if err := deleteToRecycleBin(path); err != nil {
-		return fmt.Errorf("delete %s: %w", filepath.Base(path), err)
+	if err := deleteToRecycleBin(paths); err != nil {
+		return fmt.Errorf("delete: %w", err)
 	}
 	return nil
 }
 
-// CopyToClipboard puts the file at path on the clipboard as a file (CF_HDROP),
-// so it can be pasted into Explorer.
-func (s *KobaService) CopyToClipboard(path string) error {
-	if err := s.validatePath(path); err != nil {
-		return err
+// CopyToClipboard puts the given files on the clipboard as a file drop
+// (CF_HDROP), so they can be pasted into Explorer.
+func (s *KobaService) CopyToClipboard(paths []string) error {
+	if len(paths) == 0 {
+		return nil
 	}
-	return setClipboardFiles([]string{path})
+	for _, path := range paths {
+		if err := s.validatePath(path); err != nil {
+			return err
+		}
+	}
+	return setClipboardFiles(paths)
 }
 
 // Properties opens the OS file-properties dialog for the item at path — the

@@ -58,13 +58,17 @@ function App() {
   const [menu, setMenu] = useState<Menu | null>(null)          // right-click context menu
   const [renamePath, setRenamePath] = useState<string>('')     // item being renamed (inline)
   const [renameValue, setRenameValue] = useState<string>('')
-  const [confirmDel, setConfirmDel] = useState<Entry | null>(null) // delete confirmation target
+  const [confirmDel, setConfirmDel] = useState<Entry[] | null>(null) // delete confirmation targets
+  // Files multi-select. selected holds paths rather than indices so it survives
+  // a re-list; anchorIndex is where a Shift-range is measured from.
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [anchorIndex, setAnchorIndex] = useState<number>(0)
   // New-folder prompt. The same dialog creates a Files folder and an Apps
   // category — both are just a directory — so it carries its target and label.
   const [newFolder, setNewFolder] = useState<{ parent: string; title: string } | null>(null)
   const [newFolderName, setNewFolderName] = useState<string>('')
-  const [dragPath, setDragPath] = useState<string>('')         // internal drag source (move)
-  const [cutPath, setCutPath] = useState<string>('')           // item cut with Ctrl+X, pending paste
+  const [dragPaths, setDragPaths] = useState<string[]>([])     // internal drag source (move)
+  const [cutPaths, setCutPaths] = useState<string[]>([])       // items cut with Ctrl+X, pending paste
   const [dropFolder, setDropFolder] = useState<string>('')     // folder highlighted as drop target
   const [toast, setToast] = useState<string>('')               // transient status (e.g. "Copied")
   const [launching, setLaunching] = useState<string>('')       // path of the item playing the launch effect
@@ -225,6 +229,8 @@ function App() {
   // to the grid so it can be driven entirely from the keyboard.
   useEffect(() => {
     setActiveIndex(0)
+    setAnchorIndex(0)
+    setSelected(new Set())
     if (entries.length > 0 && !renamePath) {
       requestAnimationFrame(() => {
         // preventScroll: when the grid is taller than its container, focusing
@@ -242,6 +248,53 @@ function App() {
     const el = gridRef.current?.children[activeIndex] as HTMLElement | undefined
     el?.scrollIntoView({ block: 'nearest' })
   }, [activeIndex, entries])
+
+  // --- Files selection ----------------------------------------------------
+  // Selection is a Files-only idea: on Apps the active item is the only notion
+  // of "current", so the helpers below leave the set empty there and every
+  // operation falls back to the item it was invoked on.
+
+  const selectOnly = (entry: Entry, index: number) => {
+    setActiveIndex(index)
+    setAnchorIndex(index)
+    setSelected(new Set(tab === 'Files' ? [entry.path] : []))
+  }
+
+  const toggleSelect = (entry: Entry, index: number) => {
+    setActiveIndex(index)
+    setAnchorIndex(index)
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(entry.path)) next.delete(entry.path)
+      else next.add(entry.path)
+      return next
+    })
+  }
+
+  const selectRange = (index: number) => {
+    setActiveIndex(index)
+    const [lo, hi] = anchorIndex <= index ? [anchorIndex, index] : [index, anchorIndex]
+    setSelected(new Set(entries.slice(lo, hi + 1).map((e) => e.path)))
+  }
+
+  // What an operation acts on: the whole selection when the item invoked on is
+  // part of it, otherwise just that item — the rule Explorer's context menu
+  // follows, so a right-click outside the selection does not act on it.
+  const targetsFor = (entry: Entry): Entry[] =>
+    selected.has(entry.path) ? entries.filter((e) => selected.has(e.path)) : [entry]
+
+  // Keyboard shortcuts have no clicked item to reason about, so they act on the
+  // selection whenever there is one. Ctrl-clicking the active item *off* leaves
+  // it focused but unselected, and Delete then has to mean the selection rather
+  // than the one item that is visibly not part of it.
+  const selectionOr = (entry: Entry): Entry[] =>
+    selected.size > 0 ? entries.filter((e) => selected.has(e.path)) : [entry]
+
+  const selectedCount = entries.reduce((n, e) => (selected.has(e.path) ? n + 1 : n), 0)
+
+  // Names the modals and toasts use for a set of items.
+  const describe = (items: Entry[]) =>
+    items.length === 1 ? `“${items[0].name}”` : `${items.length} items`
 
   // --- Explorer operations ------------------------------------------------
 
@@ -261,10 +314,10 @@ function App() {
       .catch((err) => setError(String(err)))
   }
 
-  const doCopyFile = (entry: Entry) => {
+  const doCopyFile = (items: Entry[]) => {
     setMenu(null)
-    KobaService.CopyToClipboard(entry.path)
-      .then(() => showToast('Copied file'))
+    KobaService.CopyToClipboard(items.map((e) => e.path))
+      .then(() => showToast(items.length === 1 ? 'Copied file' : `Copied ${items.length} files`))
       .catch((err) => setError(String(err)))
   }
 
@@ -274,15 +327,16 @@ function App() {
     KobaService.Properties(entry.path).catch((err) => setError(String(err)))
   }
 
-  const doCopyPath = (entry: Entry) => {
+  const doCopyPath = (items: Entry[]) => {
     setMenu(null)
-    KobaService.CopyText(entry.path)
-      .then(() => showToast('Copied path'))
+    // One path per line, so pasting several into a shell or an editor works.
+    KobaService.CopyText(items.map((e) => e.path).join('\r\n'))
+      .then(() => showToast(items.length === 1 ? 'Copied path' : `Copied ${items.length} paths`))
       .catch((err) => setError(String(err)))
   }
 
-  const doDelete = (entry: Entry) => {
-    KobaService.Delete(entry.path)
+  const doDelete = (items: Entry[]) => {
+    KobaService.Delete(items.map((e) => e.path))
       .then(() => { setConfirmDel(null); reload() })
       .catch((err) => { setConfirmDel(null); setError(String(err)) })
   }
@@ -308,28 +362,31 @@ function App() {
   // Cut & paste complements dragging: a drag can only reach what is on screen
   // (a sub-folder or an ancestor crumb), so moving into a different branch —
   // cut here, navigate anywhere, paste — needs this.
-  const doCut = (entry: Entry) => {
+  const doCut = (items: Entry[]) => {
     setMenu(null)
-    setCutPath(entry.path)
-    showToast('Cut ' + entry.name)
+    setCutPaths(items.map((e) => e.path))
+    showToast('Cut ' + describe(items))
   }
 
   const doPaste = () => {
     setMenu(null)
-    if (!cutPath) return
-    const src = cutPath
-    setCutPath('')
-    doMove(src, filesPath)
+    if (cutPaths.length === 0) return
+    const srcs = cutPaths
+    setCutPaths([])
+    doMove(srcs, filesPath)
   }
 
-  const doMove = (src: string, destDir: string) => {
-    setDragPath(''); setDropFolder('')
-    // Dropping something back where it already lives is a no-op, not an error.
-    const parent = src.replace(/[\\/][^\\/]+$/, '')
-    if (parent.toLowerCase() === destDir.toLowerCase()) return
-    KobaService.Move(src, destDir)
+  const doMove = (srcs: string[], destDir: string) => {
+    setDragPaths([]); setDropFolder('')
+    // Moving something back where it already lives is a no-op, not an error, so
+    // those are dropped before the call rather than reported.
+    const moving = srcs.filter(
+      (src) => src.replace(/[\\/][^\\/]+$/, '').toLowerCase() !== destDir.toLowerCase(),
+    )
+    if (moving.length === 0) return
+    KobaService.Move(moving, destDir)
       .then(reload)
-      .catch((err) => setError(String(err)))
+      .catch((err) => { reload(); setError(String(err)) })
   }
 
   // Keyboard navigation over the grid: arrows move the active item, Enter runs
@@ -354,25 +411,40 @@ function App() {
       startRename(active)
       return
     }
+    // The rest operate on the selection when there is one, else the active item.
+    const targets = selectionOr(active)
     if (tab === 'Files' && e.key === 'Delete') {
       e.preventDefault()
-      setConfirmDel(active)
+      setConfirmDel(targets)
       return
     }
-    // Ctrl+X cuts for a later paste elsewhere (Files); Escape clears it.
+    // Ctrl+X cuts for a later paste elsewhere, Ctrl+C copies the files
+    // themselves to the clipboard (Files only); Escape clears both.
     if (tab === 'Files' && e.ctrlKey && (e.key === 'x' || e.key === 'X')) {
       e.preventDefault()
-      doCut(active)
+      doCut(targets)
       return
     }
-    if (e.key === 'Escape' && cutPath) {
+    if (tab === 'Files' && e.ctrlKey && (e.key === 'c' || e.key === 'C')) {
       e.preventDefault()
-      setCutPath('')
+      doCopyFile(targets)
+      return
+    }
+    if (tab === 'Files' && e.ctrlKey && (e.key === 'a' || e.key === 'A')) {
+      e.preventDefault()
+      setSelected(new Set(entries.map((en) => en.path)))
+      return
+    }
+    if (e.key === 'Escape' && (cutPaths.length > 0 || selected.size > 0)) {
+      e.preventDefault()
+      setCutPaths([])
+      setSelected(new Set())
       return
     }
 
     // Ctrl+arrows are window-level shortcuts (switch tab / category), so the
-    // grid must not also move the active item.
+    // grid must not also move the active item. Shift+arrows are ours, though:
+    // they extend the selection.
     if (e.ctrlKey || e.altKey || e.metaKey) return
 
     const cols = gridRef.current ? columnCount(gridRef.current) : 1
@@ -387,7 +459,9 @@ function App() {
       default: return
     }
     e.preventDefault()
-    if (next >= 0 && next < entries.length) setActiveIndex(next)
+    if (next < 0 || next >= entries.length) return
+    if (tab === 'Files' && e.shiftKey) selectRange(next)
+    else selectOnly(entries[next], next)
   }
 
   // Files breadcrumb trail.
@@ -455,7 +529,7 @@ function App() {
     activeIndex,
     busy: Boolean(renamePath) || Boolean(confirmDel) || Boolean(newFolder),
     launch: launchAndHide,
-    hasCut: Boolean(cutPath),
+    hasCut: cutPaths.length > 0,
     paste: doPaste,
   }
   useEffect(() => {
@@ -545,7 +619,10 @@ function App() {
   const openItemMenu = (e: React.MouseEvent, entry: Entry, index: number) => {
     e.preventDefault()
     e.stopPropagation()
-    setActiveIndex(index)
+    // Right-clicking inside the selection keeps it (the menu then acts on the
+    // whole thing); right-clicking outside it selects just that item first.
+    if (selected.has(entry.path)) setActiveIndex(index)
+    else selectOnly(entry, index)
     setMenu({ x: e.clientX, y: e.clientY, entry })
   }
 
@@ -576,24 +653,33 @@ function App() {
             return (
               <li key={entry.path}>
                 <button
-                  className={`item ${i === activeIndex ? 'is-active' : ''} ${dropFolder === entry.path ? 'is-drop' : ''} ${launching === entry.path ? 'is-launching' : ''} ${cutPath === entry.path ? 'is-cut' : ''}`}
+                  className={`item ${i === activeIndex ? 'is-active' : ''} ${selected.has(entry.path) ? 'is-selected' : ''} ${dropFolder === entry.path ? 'is-drop' : ''} ${launching === entry.path ? 'is-launching' : ''} ${cutPaths.includes(entry.path) ? 'is-cut' : ''}`}
                   tabIndex={-1}
-                  aria-selected={i === activeIndex}
-                  onClick={() => { setActiveIndex(i); gridRef.current?.focus() }}
+                  aria-selected={selected.has(entry.path) || i === activeIndex}
+                  // Ctrl-click toggles one item, Shift-click takes a range from
+                  // the anchor, a plain click replaces the selection.
+                  onClick={(e) => {
+                    if (tab === 'Files' && (e.ctrlKey || e.metaKey)) toggleSelect(entry, i)
+                    else if (tab === 'Files' && e.shiftKey) selectRange(i)
+                    else selectOnly(entry, i)
+                    gridRef.current?.focus()
+                  }}
                   onDoubleClick={() => { if (!renaming) activate(entry) }}
                   onContextMenu={(e) => openItemMenu(e, entry, i)}
                   title={entry.path}
                   // Internal drag to move: onto a folder in Files, onto a
-                  // category in Apps.
+                  // category in Apps. Dragging an item that is part of the
+                  // selection drags the whole selection.
                   draggable={!renaming}
                   onDragStart={(e) => {
-                    setDragPath(entry.path)
-                    e.dataTransfer.setData('text/plain', entry.path)
+                    const paths = targetsFor(entry).map((t) => t.path)
+                    setDragPaths(paths)
+                    e.dataTransfer.setData('text/plain', paths.join('\r\n'))
                     e.dataTransfer.effectAllowed = 'move'
                   }}
-                  onDragEnd={() => { setDragPath(''); setDropFolder('') }}
+                  onDragEnd={() => { setDragPaths([]); setDropFolder('') }}
                   onDragOver={(e) => {
-                    if (isFolder && dragPath && dragPath !== entry.path) {
+                    if (isFolder && dragPaths.length > 0 && !dragPaths.includes(entry.path)) {
                       e.preventDefault()
                       e.dataTransfer.dropEffect = 'move'
                       setDropFolder(entry.path)
@@ -601,9 +687,9 @@ function App() {
                   }}
                   onDragLeave={() => { if (dropFolder === entry.path) setDropFolder('') }}
                   onDrop={(e) => {
-                    if (isFolder && dragPath && dragPath !== entry.path) {
+                    if (isFolder && dragPaths.length > 0 && !dragPaths.includes(entry.path)) {
                       e.preventDefault()
-                      doMove(dragPath, entry.path)
+                      doMove(dragPaths, entry.path)
                     }
                   }}
                   // Native OS-file drop onto an app runs it with the files as args.
@@ -674,7 +760,7 @@ function App() {
                   title={i === 0 ? c.name : undefined}
                   // Dropping an item on an ancestor crumb moves it up a level.
                   onDragOver={(e) => {
-                    if (dragPath && i < crumbs.length - 1) {
+                    if (dragPaths.length > 0 && i < crumbs.length - 1) {
                       e.preventDefault()
                       e.dataTransfer.dropEffect = 'move'
                       setDropFolder(c.path)
@@ -682,9 +768,9 @@ function App() {
                   }}
                   onDragLeave={() => { if (dropFolder === c.path) setDropFolder('') }}
                   onDrop={(e) => {
-                    if (dragPath && i < crumbs.length - 1) {
+                    if (dragPaths.length > 0 && i < crumbs.length - 1) {
                       e.preventDefault()
-                      doMove(dragPath, c.path)
+                      doMove(dragPaths, c.path)
                     }
                   }}
                 >
@@ -693,6 +779,11 @@ function App() {
               </span>
             ))}
           </div>
+        )}
+        {/* Only worth saying once there is more than one: a single selection is
+            already obvious from the highlight. */}
+        {tab === 'Files' && selectedCount > 1 && (
+          <span className="selcount">{selectedCount} selected</span>
         )}
         <div className="nav-spacer" />
         <button className="winbtn hidebtn" onClick={hideWithEffect} aria-label="hide" title="Hide to tray">
@@ -746,7 +837,7 @@ function App() {
             title={catsOpen ? 'Hide categories' : 'Show categories  (Ctrl+↑ / ↓)'}
             // Dragging a shortcut onto the closed tab opens the panel, so it
             // can be dropped on a category without breaking off the drag.
-            onDragOver={(e) => { if (dragPath) { e.preventDefault(); setCatsOpen(true) } }}
+            onDragOver={(e) => { if (dragPaths.length > 0) { e.preventDefault(); setCatsOpen(true) } }}
           >
             {catsOpen ? '▶' : '◀'}
           </button>
@@ -780,16 +871,16 @@ function App() {
                   title={c.name}
                   // Dropping a shortcut on a category moves it there.
                   onDragOver={(e) => {
-                    if (!dragPath) return
+                    if (dragPaths.length === 0) return
                     e.preventDefault()
                     e.dataTransfer.dropEffect = 'move'
                     setDropFolder(c.path)
                   }}
                   onDragLeave={() => { if (dropFolder === c.path) setDropFolder('') }}
                   onDrop={(e) => {
-                    if (!dragPath) return
+                    if (dragPaths.length === 0) return
                     e.preventDefault()
-                    doMove(dragPath, c.path)
+                    doMove(dragPaths, c.path)
                   }}
                 >
                   {c.name}
@@ -824,14 +915,16 @@ function App() {
         <ul className="ctxmenu" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
           {tab === 'Files' ? (
             <>
+                {/* Rename is the one item that stays singular — there is one
+                    name field, so it applies to the item clicked. */}
                 <li><button onClick={() => startRename(menu.entry)}>Rename<span className="ctxkey">F2</span></button></li>
-                <li><button onClick={() => doCut(menu.entry)}>Cut<span className="ctxkey">Ctrl+X</span></button></li>
-                {cutPath && (
+                <li><button onClick={() => doCut(targetsFor(menu.entry))}>Cut<span className="ctxkey">Ctrl+X</span></button></li>
+                {cutPaths.length > 0 && (
                   <li><button onClick={doPaste}>Paste here<span className="ctxkey">Ctrl+V</span></button></li>
                 )}
-                <li><button onClick={() => doCopyFile(menu.entry)}>Copy</button></li>
-                <li><button onClick={() => doCopyPath(menu.entry)}>Copy full path</button></li>
-                <li><button className="danger" onClick={() => { const en = menu.entry; setMenu(null); setConfirmDel(en) }}>Delete<span className="ctxkey">Del</span></button></li>
+                <li><button onClick={() => doCopyFile(targetsFor(menu.entry))}>Copy<span className="ctxkey">Ctrl+C</span></button></li>
+                <li><button onClick={() => doCopyPath(targetsFor(menu.entry))}>Copy full path</button></li>
+                <li><button className="danger" onClick={() => { const items = targetsFor(menu.entry); setMenu(null); setConfirmDel(items) }}>Delete<span className="ctxkey">Del</span></button></li>
                 <li className="ctxsep" />
                 <li><button onClick={() => doProperties(menu.entry)}>Properties<span className="ctxkey">Alt+Enter</span></button></li>
             </>
@@ -848,8 +941,10 @@ function App() {
       {confirmDel && (
         <div className="modal-backdrop" onClick={() => setConfirmDel(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <p className="modal-title">Delete “{confirmDel.name}”?</p>
-            <p className="modal-body">It will be moved to the Recycle Bin.</p>
+            <p className="modal-title">Delete {describe(confirmDel)}?</p>
+            <p className="modal-body">
+              {confirmDel.length === 1 ? 'It will be' : 'They will be'} moved to the Recycle Bin.
+            </p>
             <div className="modal-actions">
               <button className="btn" onClick={() => setConfirmDel(null)}>Cancel</button>
               <button className="btn danger" autoFocus onClick={() => doDelete(confirmDel)}>Delete</button>
