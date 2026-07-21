@@ -22,6 +22,11 @@ function columnCount(grid: HTMLElement): number {
 type Tab = 'Programs' | 'Files'
 const TABS: Tab[] = ['Programs', 'Files']
 
+// Window transition durations; must match the window-in/window-out keyframes in
+// style.css. The exit stays well under the backend's own hide fallback (500ms).
+const WINDOW_IN_MS = 220
+const WINDOW_OUT_MS = 160
+
 type CatItem = { name: string; path: string }
 type Menu = { x: number; y: number; entry: Entry | null }
 
@@ -60,6 +65,7 @@ function App() {
   const [dropFolder, setDropFolder] = useState<string>('')     // folder highlighted as drop target
   const [toast, setToast] = useState<string>('')               // transient status (e.g. "Copied")
   const [launching, setLaunching] = useState<string>('')       // path of the item playing the launch effect
+  const [winAnim, setWinAnim] = useState<'' | 'in' | 'out'>('') // window show/hide transition
 
   const gridRef = useRef<HTMLUListElement | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
@@ -349,6 +355,24 @@ function App() {
     return () => window.removeEventListener('paste', onPaste)
   }, [])
 
+  // Window show/hide transitions. The Go side reveals the window and emits
+  // "koba:shown" so we can play the entrance; to hide it emits "koba:hiderequest"
+  // instead of hiding directly, letting the exit animation finish before we call
+  // Window.Hide() ourselves (Go hides anyway if we never do).
+  const hideWithEffect = useCallback(() => {
+    setWinAnim('out')
+    window.setTimeout(() => { Window.Hide(); setWinAnim('') }, WINDOW_OUT_MS)
+  }, [])
+
+  useEffect(() => {
+    const offShown = Events.On('koba:shown', () => {
+      setWinAnim('in')
+      window.setTimeout(() => setWinAnim(''), WINDOW_IN_MS)
+    })
+    const offHide = Events.On('koba:hiderequest', () => hideWithEffect())
+    return () => { offShown(); offHide() }
+  }, [hideWithEffect])
+
   // Close the context menu on any outside click, scroll, or Escape.
   useEffect(() => {
     if (!menu) return
@@ -471,7 +495,7 @@ function App() {
 
   return (
     <div
-      className={`app ${launching ? 'is-launching' : ''}`}
+      className={`app ${launching ? 'is-launching' : ''} ${winAnim ? 'win-' + winAnim : ''}`}
       data-file-drop-target
       data-koba-tab={tab}
       data-koba-files-dir={filesPath}
@@ -525,7 +549,7 @@ function App() {
             <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
           </svg>
         </button>
-        <button className="winbtn hidebtn" onClick={() => Window.Hide()} aria-label="hide" title="Hide to tray">
+        <button className="winbtn hidebtn" onClick={hideWithEffect} aria-label="hide" title="Hide to tray">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <line x1="6" y1="6" x2="18" y2="18" /><line x1="6" y1="18" x2="18" y2="6" />
           </svg>

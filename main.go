@@ -6,10 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"sync/atomic"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
+
+// hideFallback is how long the frontend is given to play its exit animation and
+// hide itself before the backend hides the window regardless.
+const hideFallback = 500 * time.Millisecond
 
 // Wails uses Go's `embed` package to embed the frontend files into the binary.
 // Any files in the frontend/dist folder will be embedded into the binary and
@@ -98,17 +103,35 @@ func main() {
 	}
 
 	// showWindow reveals and focuses the window — the action for the tray's
-	// left-click and the "Show" menu item.
-	showWindow := func() { win.Show().Focus() }
+	// left-click and the "Show" menu item. The event lets the frontend play its
+	// entrance animation; the window itself is transparent, so the panel
+	// scaling up reads as the launcher opening.
+	showWindow := func() {
+		win.Show().Focus()
+		app.Event.Emit("koba:shown")
+	}
+
+	// hideWindow asks the frontend to play its exit animation and hide itself
+	// (Window.Hide from JS). If the webview does not act on it — unresponsive,
+	// or the page not yet loaded — the window is hidden anyway after a grace
+	// period so the hotkey never appears broken.
+	hideWindow := func() {
+		app.Event.Emit("koba:hiderequest")
+		time.AfterFunc(hideFallback, func() {
+			if win.IsVisible() {
+				win.Hide()
+			}
+		})
+	}
 
 	// toggleWindow is the global-hotkey action: hide the window if it is
 	// currently shown, otherwise reveal it. A minimised window counts as
 	// "not shown" so the hotkey restores it rather than hiding it.
 	toggleWindow := func() {
 		if win.IsVisible() && !win.IsMinimised() {
-			win.Hide()
+			hideWindow()
 		} else {
-			win.Show().Focus()
+			showWindow()
 		}
 	}
 
@@ -129,7 +152,7 @@ func main() {
 			return // real quit in progress: let the window close
 		}
 		e.Cancel()
-		win.Hide()
+		hideWindow() // same fade-out as the hotkey
 	})
 
 	// Drag & drop: register files dropped onto the window. Routing (.lnk ->

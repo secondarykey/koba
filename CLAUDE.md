@@ -87,7 +87,12 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   internal destroy listener; this is the mechanism that makes hide-on-close work.
   A **global hotkey** (`app.GlobalShortcut.Register("Ctrl+Alt+K", …)`) toggles the
   window's visibility even when koba is not focused; registration failure (combo
-  already owned by another app) is logged, not fatal. The window is **frameless**
+  already owned by another app) is logged, not fatal. Showing and hiding are
+  **animated**: `showWindow` emits `koba:shown` after `Show()` so the frontend can
+  play its entrance, and `hideWindow` emits `koba:hiderequest` *instead of* hiding —
+  the frontend animates and then calls `Window.Hide()` itself. A `time.AfterFunc`
+  fallback (`hideFallback`, 500 ms) hides the window regardless if the webview never
+  responds, so the hotkey can't get stuck. The close hook uses the same path. The window is **frameless**
   (`Frameless: true`), **transparent** (`BackgroundType: BackgroundTypeTransparent` +
   clear `BackgroundColour`), and **always-on-top** (`AlwaysOnTop: true`); the tab bar
   acts as the drag region and the frontend provides a ✕ (hide-to-tray) control — see the

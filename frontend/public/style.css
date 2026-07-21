@@ -602,6 +602,37 @@ body {
   color: var(--muted);
 }
 
+/* --- Window show / hide transitions ---
+   The native window is transparent, so animating the panel reads as the
+   launcher itself expanding into place and collapsing away. Durations must
+   match WINDOW_IN_MS / WINDOW_OUT_MS in App.tsx. */
+.app.win-in {
+  animation: window-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: center;
+}
+
+.app.win-out {
+  animation: window-out 160ms cubic-bezier(0.4, 0, 1, 1) both;
+  transform-origin: center;
+}
+
+@keyframes window-in {
+  0%   { opacity: 0; transform: scale(0.90); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes window-out {
+  0%   { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.93); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app.win-in,
+  .app.win-out {
+    animation: none;
+  }
+}
+
 /* --- Launch effect ---
    Launching a Program hides the window, which on its own gives no sign that
    anything happened. Instead the item flashes and pops, an accent ring
