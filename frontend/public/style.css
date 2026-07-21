@@ -651,11 +651,17 @@ body {
   background: rgba(110, 168, 255, 0.25);
 }
 
-/* --- Right-click context menu --- */
+/* --- Right-click context menu ---
+   Placed by App.tsx, which flips it away from the window edge so the whole
+   menu is reachable. The max-height is the last resort behind that: a menu
+   taller than the window has nowhere to flip to, so it scrolls instead of
+   running off the bottom. */
 .ctxmenu {
   position: fixed;
   z-index: 50;
   min-width: 176px;
+  max-height: calc(100vh - 16px); /* the 8px margin App.tsx keeps, both ends */
+  overflow-y: auto;
   margin: 0;
   padding: 5px;
   list-style: none;

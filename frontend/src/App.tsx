@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react'
 import { Window, Events } from '@wailsio/runtime'
 import { KobaService } from '../bindings/koba'
 import type { Entry } from '../bindings/koba'
@@ -655,19 +655,55 @@ function App() {
     }
   }, [hideWithEffect, reveal])
 
-  // Close the context menu on any outside click, scroll, or Escape.
+  // Close the context menu on any outside click, scroll, or Escape. The menu
+  // scrolls itself when it is taller than the window, so its own scrolling must
+  // not count — the listener is on capture, which sees that too.
   useEffect(() => {
     if (!menu) return
     const close = () => setMenu(null)
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && menuRef.current?.contains(e.target)) return
+      setMenu(null)
+    }
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(null) }
     window.addEventListener('click', close)
-    window.addEventListener('scroll', close, true)
+    window.addEventListener('scroll', onScroll, true)
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('click', close)
-      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('keydown', onKey)
     }
+  }, [menu])
+
+  // Keep the whole menu on screen. The launcher is a short strip — about three
+  // rows of icons — so a menu opened in its lower half runs off the bottom
+  // almost every time, and the items that fall off (Delete, Properties) are the
+  // ones a truncated menu hides.
+  //
+  // It **flips** rather than slides: a menu nudged just far enough to fit ends
+  // up under the pointer, where the click that opened it can land on an item.
+  // Growing up from the click keeps the pointer at a corner, which is what
+  // every other context menu does. Sliding is only the fallback for a menu
+  // taller (or wider) than the window itself, and that one also scrolls.
+  //
+  // Measuring has to happen before the browser paints, hence the layout effect:
+  // the first position is the raw click point, and a frame showing the menu
+  // there would be a visible jump.
+  const menuRef = useRef<HTMLUListElement>(null)
+  const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null)
+  useLayoutEffect(() => {
+    if (!menu) { setMenuPos(null); return }
+    const el = menuRef.current
+    if (!el) return
+    const margin = 8
+    const { width, height } = el.getBoundingClientRect()
+    const fit = (at: number, size: number, limit: number) =>
+      at + size <= limit - margin ? at : Math.max(margin, Math.min(at - size, limit - margin - size))
+    setMenuPos({
+      left: fit(menu.x, width, window.innerWidth),
+      top: fit(menu.y, height, window.innerHeight),
+    })
   }, [menu])
 
   const openItemMenu = (e: React.MouseEvent, entry: Entry, index: number) => {
@@ -966,7 +1002,12 @@ function App() {
 
       {/* Right-click context menu (Files). */}
       {menu && (
-        <ul className="ctxmenu" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
+        <ul
+          className="ctxmenu"
+          ref={menuRef}
+          style={{ left: menuPos?.left ?? menu.x, top: menuPos?.top ?? menu.y }}
+          onClick={(e) => e.stopPropagation()}
+        >
           {tab === 'Files' ? (
             <>
                 {/* Rename is the one item that stays singular — there is one

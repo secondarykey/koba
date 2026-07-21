@@ -58,7 +58,13 @@ headless HTTP server (no native GUI).
 - **Files Explorer operations.** Right-clicking an **item** opens a context menu (Rename /
   Cut / Paste here when something is cut / Copy / Copy full path / Delete / Properties —
   creating a folder belongs to the `+`, not
-  to a menu hanging off a file); `F2` renames the active item inline,
+  to a menu hanging off a file). The menu is **flipped** away from the window edge
+  rather than slid, measured in a layout effect so the raw click point never paints:
+  the launcher is only about three rows tall, so a menu opened in its lower half runs
+  off the bottom nearly every time, and what falls off is Delete and Properties. A menu
+  taller than the window itself has nowhere to flip to, so that one clamps and scrolls
+  (`max-height` in `style.css`), which is also why the close-on-scroll listener ignores
+  scrolling that starts inside the menu. `F2` renames the active item inline,
   `Delete` removes the selection, `Alt+Enter` opens the native **properties sheet**
   (`ShellExecuteEx` + the `properties` verb). Delete goes to the **Recycle Bin** after an
   in-app confirmation. Items (files **and folders**) are moved by **dragging** them onto
