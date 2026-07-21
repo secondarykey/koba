@@ -234,7 +234,7 @@ function App() {
       activate(active)
       return
     }
-    if (tab === 'Files' && e.key === 'F2') {
+    if (e.key === 'F2') {
       e.preventDefault()
       startRename(active)
       return
@@ -360,7 +360,7 @@ function App() {
                   aria-selected={i === activeIndex}
                   onClick={() => { setActiveIndex(i); gridRef.current?.focus() }}
                   onDoubleClick={() => { if (!renaming) activate(entry) }}
-                  onContextMenu={(e) => tab === 'Files' && openItemMenu(e, entry, i)}
+                  onContextMenu={(e) => openItemMenu(e, entry, i)}
                   title={entry.path}
                   // Internal drag to move (Files only).
                   draggable={tab === 'Files' && !renaming}
@@ -560,14 +560,18 @@ function App() {
       {menu && (
         <ul className="ctxmenu" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
           {menu.entry ? (
-            <>
+            tab === 'Files' ? (
+              <>
+                <li><button onClick={() => startRename(menu.entry!)}>Rename<span className="ctxkey">F2</span></button></li>
+                <li><button onClick={() => doCopyFile(menu.entry!)}>Copy</button></li>
+                <li><button onClick={() => doCopyPath(menu.entry!)}>Copy full path</button></li>
+                <li><button className="danger" onClick={() => { const en = menu.entry!; setMenu(null); setConfirmDel(en) }}>Delete<span className="ctxkey">Del</span></button></li>
+                <li className="ctxsep" />
+                <li><button onClick={() => { setMenu(null); setNewFolderName(''); setNewFolder(true) }}>New folder</button></li>
+              </>
+            ) : (
               <li><button onClick={() => startRename(menu.entry!)}>Rename<span className="ctxkey">F2</span></button></li>
-              <li><button onClick={() => doCopyFile(menu.entry!)}>Copy</button></li>
-              <li><button onClick={() => doCopyPath(menu.entry!)}>Copy full path</button></li>
-              <li><button className="danger" onClick={() => { const en = menu.entry!; setMenu(null); setConfirmDel(en) }}>Delete<span className="ctxkey">Del</span></button></li>
-              <li className="ctxsep" />
-              <li><button onClick={() => { setMenu(null); setNewFolderName(''); setNewFolder(true) }}>New folder</button></li>
-            </>
+            )
           ) : (
             <li><button onClick={() => { setMenu(null); setNewFolderName(''); setNewFolder(true) }}>New folder</button></li>
           )}
