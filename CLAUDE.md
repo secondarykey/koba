@@ -48,10 +48,15 @@ headless HTTP server (no native GUI).
   in-app confirmation. Items are moved by **dragging** them onto a folder in the grid or
   onto an ancestor breadcrumb.
 - **Programs operations.** Categories can be switched from the keyboard (`Ctrl+↑` / `Ctrl+↓`,
-  which also opens the panel). A **+** button floating over the grid's bottom-right
-  corner adds a shortcut: it opens a native file picker for an `.exe` and creates a
-  `.lnk` in the selected category. Like the pull-tab it is an overlay (`.fab`), so it
-  takes no room from the icons and slides left when the panel opens.
+  which also opens the panel). **Rule for the `+` buttons: a `+` adds to the surface it
+  sits on.** The `+` floating over the grid's bottom-right corner (`.fab`) adds what
+  that grid holds — on Programs a shortcut (native `.exe` picker → `.lnk` in the
+  selected category), on Files a folder; the category panel has its own `+` in its
+  header that adds a **category**. This keeps one visual language even though the two
+  tabs differ (Programs keeps its directories in the panel, Files in the grid). Both
+  `.fab`s are overlays, so they take no room from the icons, and the Programs one
+  slides left when the panel opens. The create-directory prompt is shared, carrying its
+  target directory and title.
   **Pasting text** (`Ctrl+V`) runs the active program with the clipboard text as its
   first argument (a window-level `paste` listener → `RunWith`), so "copy full path" in
   Files then paste onto an editor opens that file. Suppressed while a rename/modal is up.

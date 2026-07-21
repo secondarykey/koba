@@ -59,7 +59,9 @@ function App() {
   const [renamePath, setRenamePath] = useState<string>('')     // item being renamed (inline)
   const [renameValue, setRenameValue] = useState<string>('')
   const [confirmDel, setConfirmDel] = useState<Entry | null>(null) // delete confirmation target
-  const [newFolder, setNewFolder] = useState<boolean>(false)   // new-folder prompt open
+  // New-folder prompt. The same dialog creates a Files folder and a Programs
+  // category — both are just a directory — so it carries its target and label.
+  const [newFolder, setNewFolder] = useState<{ parent: string; title: string } | null>(null)
   const [newFolderName, setNewFolderName] = useState<string>('')
   const [dragPath, setDragPath] = useState<string>('')         // internal drag source (move)
   const [dropFolder, setDropFolder] = useState<string>('')     // folder highlighted as drop target
@@ -262,12 +264,21 @@ function App() {
   }
 
   const doCreateFolder = () => {
+    const target = newFolder
     const name = newFolderName.trim()
-    setNewFolder(false)
-    if (!name) return
-    KobaService.CreateFolder(filesPath, name)
+    setNewFolder(null)
+    if (!target || !name) return
+    KobaService.CreateFolder(target.parent, name)
       .then(reload)
       .catch((err) => setError(String(err)))
+  }
+
+  // Opens the create-directory prompt for a surface: the Files grid creates a
+  // folder, the category panel creates a category.
+  const promptNewFolder = (parent: string, title: string) => {
+    setMenu(null)
+    setNewFolderName('')
+    setNewFolder({ parent, title })
   }
 
   const doMove = (src: string, destDir: string) => {
@@ -386,7 +397,7 @@ function App() {
     tab,
     entries,
     activeIndex,
-    busy: Boolean(renamePath) || Boolean(confirmDel) || newFolder,
+    busy: Boolean(renamePath) || Boolean(confirmDel) || Boolean(newFolder),
     launch: launchAndHide,
   }
   useEffect(() => {
@@ -682,6 +693,15 @@ function App() {
             <aside className="catlist">
               <div className="catlist-title">
                 <span>Categories</span>
+                {/* The panel's own + adds to the panel: a new category. */}
+                <button
+                  className="catlist-add"
+                  onClick={() => promptNewFolder(programsRoot, 'New category')}
+                  aria-label="add category"
+                  title="New category"
+                >
+                  +
+                </button>
                 <button
                   className="catlist-close"
                   onClick={() => setCatsOpen(false)}
@@ -706,7 +726,21 @@ function App() {
           )}
         </main>
       ) : (
-        <main className="content" onContextMenu={openBackgroundMenu}>{gridRegion}</main>
+        <main className="content files-layout" onContextMenu={openBackgroundMenu}>
+          <div className="grid-wrap">{gridRegion}</div>
+          {/* Same corner, same rule as Programs: adds what this grid holds —
+              here a folder (files themselves arrive by drag & drop). */}
+          <button
+            className="fab"
+            onClick={() => promptNewFolder(filesPath, 'New folder')}
+            aria-label="new folder"
+            title="New folder"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          </button>
+        </main>
       )}
 
       {navBar}
@@ -722,7 +756,7 @@ function App() {
                 <li><button onClick={() => doCopyPath(menu.entry!)}>Copy full path</button></li>
                 <li><button className="danger" onClick={() => { const en = menu.entry!; setMenu(null); setConfirmDel(en) }}>Delete<span className="ctxkey">Del</span></button></li>
                 <li className="ctxsep" />
-                <li><button onClick={() => { setMenu(null); setNewFolderName(''); setNewFolder(true) }}>New folder</button></li>
+                <li><button onClick={() => promptNewFolder(filesPath, 'New folder')}>New folder</button></li>
                 <li><button onClick={() => doProperties(menu.entry!)}>Properties<span className="ctxkey">Alt+Enter</span></button></li>
               </>
             ) : (
@@ -732,7 +766,7 @@ function App() {
               </>
             )
           ) : (
-            <li><button onClick={() => { setMenu(null); setNewFolderName(''); setNewFolder(true) }}>New folder</button></li>
+            <li><button onClick={() => promptNewFolder(filesPath, 'New folder')}>New folder</button></li>
           )}
         </ul>
       )}
@@ -753,22 +787,22 @@ function App() {
 
       {/* New folder prompt. */}
       {newFolder && (
-        <div className="modal-backdrop" onClick={() => setNewFolder(false)}>
+        <div className="modal-backdrop" onClick={() => setNewFolder(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <p className="modal-title">New folder</p>
+            <p className="modal-title">{newFolder.title}</p>
             <input
               className="modal-input"
               autoFocus
               value={newFolderName}
-              placeholder="Folder name"
+              placeholder="Name"
               onChange={(e) => setNewFolderName(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') { e.preventDefault(); doCreateFolder() }
-                else if (e.key === 'Escape') { e.preventDefault(); setNewFolder(false) }
+                else if (e.key === 'Escape') { e.preventDefault(); setNewFolder(null) }
               }}
             />
             <div className="modal-actions">
-              <button className="btn" onClick={() => setNewFolder(false)}>Cancel</button>
+              <button className="btn" onClick={() => setNewFolder(null)}>Cancel</button>
               <button className="btn primary" onClick={doCreateFolder}>Create</button>
             </div>
           </div>

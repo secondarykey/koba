@@ -296,9 +296,12 @@ body {
   margin-bottom: -1px;
 }
 
-/* --- Programs two-pane layout (main grid + right category list) --- */
-.programs-layout {
-  position: relative; /* anchors the category pull-tab */
+/* --- Pane layouts ---
+   Both panes keep their own padding/scrolling in .grid-wrap so the overlay
+   controls (pull-tab, +) can anchor to a box that does not scroll. */
+.programs-layout,
+.files-layout {
+  position: relative;
   display: flex;
   padding: 0;
   overflow: hidden;
@@ -427,7 +430,7 @@ body {
 .catlist-title {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 2px;
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 1.2px;
@@ -435,7 +438,8 @@ body {
   padding: 4px 8px 8px;
 }
 
-.catlist-close {
+.catlist-close,
+.catlist-add {
   background: none;
   border: none;
   color: var(--muted);
@@ -446,7 +450,14 @@ body {
   border-radius: 6px;
 }
 
-.catlist-close:hover {
+/* The + is the panel's own "add": pushed to the right, next to the ✕. */
+.catlist-add {
+  margin-left: auto;
+  font-size: 15px;
+}
+
+.catlist-close:hover,
+.catlist-add:hover {
   color: var(--text);
   background: var(--panel-hover);
 }
