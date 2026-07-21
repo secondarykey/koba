@@ -100,6 +100,7 @@ function App() {
     return () => { off() }
   }, [resolveRoots])
 
+
   // The Apps categories are the sub-directories directly under Apps/.
   const loadAppCats = useCallback(async () => {
     if (!appsRoot) return
@@ -155,6 +156,19 @@ function App() {
   // Lets the stable window-level listeners below reload without re-subscribing.
   const reloadRef = useRef(reload)
   reloadRef.current = reload
+
+  // Grid icon size. The tier drives the tile layout through CSS variables
+  // (style.css keys off data-icon-size) and the backend extracts artwork to
+  // match, so changing it has to re-list as well as re-style.
+  useEffect(() => {
+    const apply = (size: string) => { document.documentElement.dataset.iconSize = size }
+    KobaService.IconSize().then(apply).catch(() => {})
+    const off = Events.On('koba:iconsizechanged', (ev: { data?: string }) => {
+      if (typeof ev.data === 'string' && ev.data) apply(ev.data)
+      reloadRef.current()
+    })
+    return () => { off() }
+  }, [])
 
   const selectTab = (t: Tab) => {
     if (t === 'Files') setFilesPath(filesRoot)

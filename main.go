@@ -40,7 +40,7 @@ func main() {
 		log.Printf("using the default working directory: %v", err)
 	}
 
-	koba := NewKobaService(cfg.Root)
+	koba := NewKobaService(cfg)
 	if err := koba.ensureDirs(); err != nil {
 		log.Fatal(err)
 	}
@@ -131,6 +131,12 @@ func main() {
 	// is showing, so tell it to reload.
 	koba.onRootChanged = func(root string) {
 		app.Event.Emit("koba:rootchanged", root)
+	}
+
+	// A new icon size means both a new tile layout and freshly extracted
+	// artwork, so the launcher window has to re-render and re-list.
+	koba.onIconSizeChanged = func(size string) {
+		app.Event.Emit("koba:iconsizechanged", size)
 	}
 
 	// showWindow reveals and focuses the window — the action for the tray's

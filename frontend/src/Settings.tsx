@@ -4,6 +4,13 @@ import { KobaService } from '../bindings/koba'
 
 type Status = { kind: 'idle' | 'saved' | 'error'; text: string }
 
+// Must match the tiers in config.go and the data-icon-size rules in style.css.
+const ICON_SIZES = [
+  { value: 'small', label: 'Small', px: 32 },
+  { value: 'medium', label: 'Medium', px: 48 },
+  { value: 'large', label: 'Large', px: 72 },
+]
+
 // Settings is the tray's "Settings..." window. It shares the launcher's bundle
 // and is selected by the ?window=settings query (see main.tsx).
 export default function Settings() {
@@ -12,12 +19,15 @@ export default function Settings() {
   const [draft, setDraft] = useState('')
   const [saved, setSaved] = useState('')
   const [fallback, setFallback] = useState('')
+  const [iconSize, setIconSize] = useState('')
+  const [savedIconSize, setSavedIconSize] = useState('')
   const [status, setStatus] = useState<Status>({ kind: 'idle', text: '' })
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     KobaService.Root().then((r) => { setDraft(r); setSaved(r) })
     KobaService.DefaultRoot().then(setFallback).catch(() => {})
+    KobaService.IconSize().then((s) => { setIconSize(s); setSavedIconSize(s) })
   }, [])
 
   const browse = useCallback(async () => {
@@ -32,21 +42,30 @@ export default function Settings() {
     }
   }, [])
 
+  // One Save applies everything on the page, so the two settings never get out
+  // of step with what the window is showing.
   const save = useCallback(async () => {
     setBusy(true)
     try {
-      const applied = await KobaService.SetRoot(draft)
-      setDraft(applied)
-      setSaved(applied)
-      setStatus({ kind: 'saved', text: 'Saved. The launcher now uses this folder.' })
+      if (iconSize !== savedIconSize) {
+        const applied = await KobaService.SetIconSize(iconSize)
+        setIconSize(applied)
+        setSavedIconSize(applied)
+      }
+      if (draft !== saved) {
+        const applied = await KobaService.SetRoot(draft)
+        setDraft(applied)
+        setSaved(applied)
+      }
+      setStatus({ kind: 'saved', text: 'Saved.' })
     } catch (e) {
       setStatus({ kind: 'error', text: String(e) })
     } finally {
       setBusy(false)
     }
-  }, [draft])
+  }, [draft, saved, iconSize, savedIconSize])
 
-  const dirty = draft.trim() !== '' && draft !== saved
+  const dirty = (draft.trim() !== '' && draft !== saved) || iconSize !== savedIconSize
 
   return (
     <div className="settings">
@@ -78,6 +97,26 @@ export default function Settings() {
             Reset to {fallback}
           </button>
         )}
+      </section>
+
+      <section className="setting">
+        <label>Icon size</label>
+        <p className="setting-help">How large each item is drawn in the grid.</p>
+        <div className="size-picker">
+          {ICON_SIZES.map((s) => (
+            <button
+              key={s.value}
+              type="button"
+              className={`size-option${iconSize === s.value ? ' is-selected' : ''}`}
+              aria-pressed={iconSize === s.value}
+              onClick={() => { setIconSize(s.value); setStatus({ kind: 'idle', text: '' }) }}
+            >
+              {/* A square the size of the real icon, so the choice is not blind. */}
+              <span className="size-swatch" style={{ width: s.px / 2, height: s.px / 2 }} />
+              <span>{s.label}</span>
+            </button>
+          ))}
+        </div>
       </section>
 
       <div className={`settings-status ${status.kind}`}>{status.text}</div>

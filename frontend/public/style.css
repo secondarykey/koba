@@ -1,4 +1,14 @@
 :root {
+  /* --- Grid icon size ---
+     Three tiers, chosen in Settings and applied by main.tsx as
+     data-icon-size on <html>. Medium is what the launcher has always drawn:
+     a 48px icon in a ~110px tile. Everything else in the tile is derived, so
+     a tier only has to state the icon size, the column width and the label —
+     and the icon numbers must match iconTierCSSPixels in config.go. */
+  --icon: 48px;
+  --tile: 104px;
+  --name-size: 12px;
+
   --bg: #06070f;
   --panel: rgba(255, 255, 255, 0.04);
   --panel-hover: rgba(255, 255, 255, 0.09);
@@ -7,6 +17,18 @@
   --muted: #8b90a6;
   --accent: #6ea8ff;
   --danger: #ff6b6b;
+}
+
+:root[data-icon-size="small"] {
+  --icon: 32px;
+  --tile: 80px;
+  --name-size: 11px;
+}
+
+:root[data-icon-size="large"] {
+  --icon: 72px;
+  --tile: 148px;
+  --name-size: 13px;
 }
 
 * {
@@ -497,7 +519,7 @@ body {
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr));
   gap: 12px;
 }
 
@@ -511,9 +533,11 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  /* Padding and gap scale with the icon so all three tiers stay about square
+     rather than the small one turning into a tall sliver. */
+  gap: calc(var(--icon) * 0.2);
   width: 100%;
-  padding: 16px 8px;
+  padding: calc(var(--icon) * 0.33) 8px;
   color: var(--text);
   background: var(--panel);
   border: 1px solid var(--border);
@@ -547,19 +571,18 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
+  width: var(--icon);
+  height: var(--icon);
 }
 
 .item-icon img {
-  width: 48px;
-  height: 48px;
+  width: var(--icon);
+  height: var(--icon);
   object-fit: contain;
-  image-rendering: -webkit-optimize-contrast;
 }
 
 .item-icon-fallback {
-  font-size: 40px;
+  font-size: calc(var(--icon) * 0.84);
   line-height: 1;
 }
 
@@ -567,7 +590,7 @@ body {
    icon row looking ragged. The full name is available via the item's tooltip. */
 .item-name {
   width: 100%;
-  font-size: 12px;
+  font-size: var(--name-size);
   text-align: center;
   line-height: 1.3;
   white-space: nowrap;
@@ -1022,4 +1045,41 @@ body {
   justify-content: flex-end;
   gap: 8px;
   margin-top: auto;
+}
+
+/* Icon-size picker: three tiles carrying a swatch at half the real icon size,
+   so the choice can be compared at a glance rather than read as a number. */
+.size-picker {
+  display: flex;
+  gap: 8px;
+}
+
+.settings button.size-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 84px;
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.settings button.size-option.is-selected {
+  color: var(--text);
+  background: var(--panel-hover);
+  border-color: var(--accent);
+}
+
+.size-swatch {
+  display: block;
+  background: currentColor;
+  border-radius: 4px;
+  opacity: 0.55;
+}
+
+.settings button.size-option.is-selected .size-swatch {
+  opacity: 1;
+  background: var(--accent);
 }

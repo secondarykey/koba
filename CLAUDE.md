@@ -69,12 +69,22 @@ headless HTTP server (no native GUI).
   so "copy full path" in Files then paste onto an editor opens that file; on Files it
   completes a cut. Suppressed while a rename/modal is up.
 - **Settings.** The tray's **Settings...** opens a *second window* — framed and opaque,
-  unlike the launcher — that changes the working directory. It shares the frontend
-  bundle and is selected by the `?window=settings` query. Saving creates the new
-  directory's `Apps/`/`Files/` and persists the choice; **nothing is copied out of the
+  unlike the launcher — holding the working directory and the grid's icon size. It
+  shares the frontend bundle and is selected by the `?window=settings` query. **One
+  Save applies the whole page**, so the window never shows a mix of applied and pending
+  values. Changing the working directory creates the new
+  directory's `Apps/`/`Files/`; **nothing is copied out of the
   old directory**, since the point is to aim koba at a directory the user keeps, not to
   migrate their data. The backend then emits `koba:rootchanged` so the launcher window
   re-resolves its roots.
+- **Icon size.** Three tiers (`small`/`medium`/`large` = 32/48/72 CSS px), medium being
+  the ~110px tile the launcher has always drawn. The tier is one value shared by both
+  ends: `style.css` derives the entire tile from `--icon` (padding and gap are
+  `calc()`s of it, so every tier stays about square) keyed off `data-icon-size` on
+  `<html>`, and the backend extracts artwork at `tier × 2` device pixels. Changing it
+  emits `koba:iconsizechanged`, which re-styles **and re-lists** — the icons themselves
+  are re-extracted, not just rescaled. The tier tables in `config.go`, `style.css` and
+  `Settings.tsx` have to agree.
 - **Tray + hotkey + window.** Starts hidden in the system tray; `Ctrl+Alt+K` toggles
   show/hide globally; the ✕ button and window-close both hide to the tray (only the
   tray **Exit** quits). The window is **frameless**, **transparent** (desktop shows
@@ -142,7 +152,7 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
 - `kobaservice.go` — the `KobaService` launcher, cross-platform. Exported methods
   become the frontend API: `Root`, `DefaultRoot`, `SetRoot`, `PickRoot`, `CategoryRoot`,
   `List`, `ListDir`, `Open`,
-  `SetIconSize`, plus the Explorer/launch operations `Rename`, `Move`, `CreateFolder`,
+  `IconSize`, `SetIconSize`, plus the Explorer/launch operations `Rename`, `Move`, `CreateFolder`,
   `Delete`, `CopyToClipboard`, `CopyText`, `RunWith`, `AddShortcut`. Everything else
   (icon cache, `warm`, `rootDir`, `validatePath`, `registerDropped`, `dropDestination`,
   `migrateLegacyApps`, `displayName`, the
@@ -158,19 +168,27 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   mutex and every path is built from `rootDir()` rather than the field — reading
   `s.root` directly outside that accessor is a bug. `SetRoot` also empties the icon
   cache, since none of the cached paths are on screen any more.
-- `config.go` — the persisted `Config` (just the working directory so far), stored as
-  JSON under `os.UserConfigDir()/koba/config.json`. Loading is deliberately forgiving:
+- `config.go` — the persisted `Config` (working directory + icon size tier), stored as
+  JSON under `os.UserConfigDir()/koba/config.json`, plus the `iconTierCSSPixels` table.
+  Loading is deliberately forgiving:
   a missing, unreadable, or malformed file yields the default root plus an error the
   caller logs, so a bad config can never stop the app from starting — the settings
-  window is what writes a good one back. `defaultRoot` is `<home>/koba`.
+  window is what writes a good one back. `defaultRoot` is `<home>/koba`, and
+  `validIconSize` maps anything unrecognised (including the empty string in a config
+  written before the setting existed) to medium. Settings are written through the
+  service's `persist`, which always writes the **whole** config — a setter that built
+  its own `Config` would silently drop the other setting.
 - Platform helpers are build-tagged: `fileops_windows.go` (Recycle-Bin delete via
   `SHFileOperationW`, clipboard + shortcut helpers via a hidden PowerShell one-liner),
   `shortcut_windows.go` (`.lnk` creation through `WScript.Shell`), `shell_windows.go`
   (`ShellExecuteW`, incl. `runWith` for launch-with-arguments), each with a `*_other.go`
   fallback so the project still compiles off Windows.
 - `icon_windows.go` / `shell_windows.go` — Windows implementations (build tag
-  `//go:build windows`). Icons are rasterised to a PNG **data URL**, at the size the
-  service's `iconSize` asks for (device pixels; part of the icon cache key). On its own
+  `//go:build windows`). Icons are rasterised to a PNG **data URL**, at the size
+  `iconPixels()` asks for — the icon-size tier times `iconPixelScale` (2), which is
+  exact on a 200% display and leaves anything denser to the browser's own upscale
+  rather than caching 3x PNGs for every item. It is part of the icon cache key, so
+  tiers cache independently and switching back and forth is free. On its own
   `SHGetFileInfoW` only reaches `SHIL_LARGE` (32×32), so it is used just for the icon
   *index* (`SHGFI_SYSICONINDEX`) and the artwork comes from `SHGetImageList` →
   `IImageList::GetIcon` at the smallest tier that still fills the request, up to

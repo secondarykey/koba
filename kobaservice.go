@@ -44,37 +44,71 @@ type KobaService struct {
 	// working directory moves. May be nil.
 	onRootChanged func(root string)
 
+	// onIconSizeChanged is the same for the grid's icon size. May be nil.
+	onIconSizeChanged func(size string)
+
 	mu       sync.Mutex
 	root     string            // working directory; changeable from Settings
-	iconSize int               // device pixels each icon is extracted at
-	icons    map[string]string // "size|path" -> PNG data URL cache
+	iconSize string            // grid icon size tier; changeable from Settings
+	icons    map[string]string // "pixels|path" -> PNG data URL cache
 }
 
-// defaultIconSize is the device-pixel size icons are extracted at until the
-// frontend says otherwise. Two device pixels per the 48 CSS px the grid draws
-// at, so the icons stay sharp on a 200% display.
-const defaultIconSize = 96
+// iconPixelScale is how many device pixels are extracted per CSS pixel. Two
+// covers a 200% display exactly and leaves anything denser to the browser's
+// own upscale, which is a better trade than extracting — and caching — 3x PNGs
+// for every item on the off-chance.
+const iconPixelScale = 2
 
-// NewKobaService creates the service rooted at the given working directory.
-func NewKobaService(root string) *KobaService {
+// NewKobaService creates the service from the stored configuration.
+func NewKobaService(cfg Config) *KobaService {
 	return &KobaService{
-		root:     root,
-		iconSize: defaultIconSize,
+		root:     cfg.Root,
+		iconSize: validIconSize(cfg.IconSize),
 		icons:    make(map[string]string),
 	}
 }
 
-// SetIconSize changes the size, in device pixels, icons are extracted at — the
-// frontend calls this when the user picks a different grid icon size (and
-// should multiply by devicePixelRatio). Icons already cached at another size
-// stay cached, so switching back and forth costs nothing.
-func (s *KobaService) SetIconSize(size int) {
-	if size <= 0 {
-		size = defaultIconSize
-	}
+// IconSize returns the current grid icon size tier.
+func (s *KobaService) IconSize() string {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.iconSize
+}
+
+// SetIconSize changes the grid's icon size and persists it. Unrecognised names
+// fall back to medium rather than erroring, so the setting can never wedge the
+// grid at a size the frontend has no layout for.
+func (s *KobaService) SetIconSize(size string) (string, error) {
+	size = validIconSize(size)
+
+	s.mu.Lock()
+	unchanged := s.iconSize == size
 	s.iconSize = size
+	// The cache is keyed by extraction size, so entries for other tiers stay
+	// valid — switching back and forth costs nothing after the first look.
 	s.mu.Unlock()
+
+	if err := s.persist(); err != nil {
+		return size, err
+	}
+	if !unchanged && s.onIconSizeChanged != nil {
+		s.onIconSizeChanged(size)
+	}
+	return size, nil
+}
+
+// iconPixels is the extraction size, in device pixels, for the current tier.
+func (s *KobaService) iconPixels() int {
+	return iconTierCSSPixels[s.IconSize()] * iconPixelScale
+}
+
+// persist writes the whole configuration, so changing one setting never drops
+// another.
+func (s *KobaService) persist() error {
+	s.mu.Lock()
+	cfg := Config{Root: s.root, IconSize: s.iconSize}
+	s.mu.Unlock()
+	return saveConfig(cfg)
 }
 
 // ensureDirs creates the working directory and its Apps/Files children.
@@ -181,7 +215,7 @@ func (s *KobaService) SetRoot(path string) (string, error) {
 	s.icons = make(map[string]string)
 	s.mu.Unlock()
 
-	if err := saveConfig(Config{Root: abs}); err != nil {
+	if err := s.persist(); err != nil {
 		return abs, err
 	}
 	if !unchanged && s.onRootChanged != nil {
@@ -546,9 +580,10 @@ func (s *KobaService) validatePath(path string) error {
 // icon returns the cached icon for path at the current icon size, extracting
 // and caching it on first use.
 func (s *KobaService) icon(path string) string {
-	s.mu.Lock()
-	size := s.iconSize
+	size := s.iconPixels()
 	key := fmt.Sprintf("%d|%s", size, path)
+
+	s.mu.Lock()
 	if cached, ok := s.icons[key]; ok {
 		s.mu.Unlock()
 		return cached

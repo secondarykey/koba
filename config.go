@@ -11,11 +11,40 @@ import (
 // OS config dir (on Windows, %APPDATA%\koba).
 const appName = "koba"
 
-// Config is the persisted user configuration. It is deliberately small: the
-// working directory is the only thing worth carrying between runs so far.
+// Config is the persisted user configuration.
 type Config struct {
 	// Root is the working directory holding Apps/ and Files/.
 	Root string `json:"root"`
+	// IconSize is one of the IconSize* tiers below.
+	IconSize string `json:"iconSize"`
+}
+
+// The grid's icon size, as a named tier rather than a number: the frontend has
+// to lay tiles out around it and the backend has to extract artwork for it, and
+// a shared name keeps the two from drifting apart. Medium is what the launcher
+// has always drawn.
+const (
+	IconSizeSmall  = "small"
+	IconSizeMedium = "medium"
+	IconSizeLarge  = "large"
+)
+
+// iconTierCSSPixels is the icon's drawn size for each tier. style.css derives
+// the whole tile from it, so these numbers and the ones there must agree.
+var iconTierCSSPixels = map[string]int{
+	IconSizeSmall:  32,
+	IconSizeMedium: 48,
+	IconSizeLarge:  72,
+}
+
+// validIconSize normalises an icon size, falling back to medium for anything
+// unrecognised — including the empty string a config written before this
+// setting existed will have.
+func validIconSize(size string) string {
+	if _, ok := iconTierCSSPixels[size]; ok {
+		return size
+	}
+	return IconSizeMedium
 }
 
 // defaultRoot is where the working directory lives until the user picks
@@ -47,7 +76,7 @@ func loadConfig() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	cfg := Config{Root: root}
+	cfg := Config{Root: root, IconSize: IconSizeMedium}
 
 	path, err := configPath()
 	if err != nil {
@@ -68,6 +97,7 @@ func loadConfig() (Config, error) {
 	if stored.Root != "" {
 		cfg.Root = stored.Root
 	}
+	cfg.IconSize = validIconSize(stored.IconSize)
 	return cfg, nil
 }
 
