@@ -74,10 +74,11 @@ func main() {
 		EnableFileDrop: true, // register files by dragging them onto the window
 		AlwaysOnTop:    true, // keep the launcher floating above other windows
 		MinWidth:       600,
-		MinHeight:      400,
-		// Window sized to the golden ratio (1000 / 618 ≈ 1.618).
+		MinHeight:      260,
+		// Short and wide: tall enough for about three rows of icons, so the
+		// launcher stays a strip over the desktop rather than a full window.
 		Width:  1000,
-		Height: 618,
+		Height: 426,
 		Mac: application.MacWindow{
 			InvisibleTitleBarHeight: 50,
 			Backdrop:                application.MacBackdropTransparent,

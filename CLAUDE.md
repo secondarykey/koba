@@ -100,8 +100,9 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   fallback (`hideFallback`, 500 ms) hides the window regardless if the webview never
   responds, so the hotkey can't get stuck. The close hook uses the same path. The window is **frameless**
   (`Frameless: true`), **transparent** (`BackgroundType: BackgroundTypeTransparent` +
-  clear `BackgroundColour`), and **always-on-top** (`AlwaysOnTop: true`); the tab bar
-  acts as the drag region and the frontend provides a ✕ (hide-to-tray) control — see the
+  clear `BackgroundColour`), and **always-on-top** (`AlwaysOnTop: true`), and opens as a
+  short wide strip (1000×426 — roughly three rows of icons); the **bottom** tab bar acts
+  as the drag region and the frontend provides a ✕ (hide-to-tray) control — see the
   frontend notes. `EnableFileDrop: true` plus an `OnWindowEvent(WindowFilesDropped, …)`
   handler implements drag-and-drop registration: it reads the current tab / Files dir
   from the drop target's `data-*` attributes (`DropTargetDetails().Attributes`), calls
@@ -132,7 +133,8 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   handles this).
 
 ### Frontend (React + TS + Vite)
-- `frontend/src/App.tsx` — the UI: a `Programs`/`Files` tab switcher over an icon grid,
+- `frontend/src/App.tsx` — the UI: an icon grid over a **bottom** `Programs`/`Files` tab
+  bar (built as `navBar` and rendered last, after the content),
   plus the collapsible Programs category panel, Files breadcrumbs, keyboard grid
   navigation, and drop-error banner. Calls Go via `KobaService.ListDir(...)` /
   `KobaService.CategoryRoot(...)` / `KobaService.Open(...)` (all return Promises) and

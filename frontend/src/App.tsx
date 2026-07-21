@@ -523,14 +523,11 @@ function App() {
     </>
   )
 
-  return (
-    <div
-      className={`app ${launching ? 'is-launching' : ''} ${winAnim ? 'win-' + winAnim : ''}`}
-      data-file-drop-target
-      data-koba-tab={tab}
-      data-koba-files-dir={filesPath}
-    >
-      <nav className="tabs" role="tablist">
+  // The tab bar doubles as the window's drag region and holds the window
+  // controls. It sits at the bottom of the panel (see the render below), which
+  // keeps the launcher from reading like an ordinary titled window.
+  const navBar = (
+    <nav className="tabs" role="tablist">
         {TABS.map((t) => (
           <button
             key={t}
@@ -585,8 +582,16 @@ function App() {
             <line x1="6" y1="6" x2="18" y2="18" /><line x1="6" y1="18" x2="18" y2="6" />
           </svg>
         </button>
-      </nav>
+    </nav>
+  )
 
+  return (
+    <div
+      className={`app ${launching ? 'is-launching' : ''} ${winAnim ? 'win-' + winAnim : ''}`}
+      data-file-drop-target
+      data-koba-tab={tab}
+      data-koba-files-dir={filesPath}
+    >
       {dropError && (
         <div className="drop-error" role="alert">
           {dropError}
@@ -659,6 +664,8 @@ function App() {
       ) : (
         <main className="content" onContextMenu={openBackgroundMenu}>{gridRegion}</main>
       )}
+
+      {navBar}
 
       {/* Right-click context menu (Files). */}
       {menu && (
