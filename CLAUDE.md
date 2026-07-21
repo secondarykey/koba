@@ -23,7 +23,10 @@ headless HTTP server (no native GUI).
   trail navigates back up. Files open in their default app.
 - **Activation.** Double-click **or** keyboard `Enter` opens/launches. Launching a
   **Program hides the window to the tray** afterwards (get out of the way); opening a
-  **File keeps the window up**.
+  **File keeps the window up**. The launch plays a short (~380 ms) confirmation effect
+  first — the item pops with an expanding accent ring while the panel recedes — so the
+  window disappearing reads as a launch. `launchAndHide` in `App.tsx` owns the timing
+  (it subtracts the time the launch itself took) and honours `prefers-reduced-motion`.
 - **Keyboard grid.** The grid is fully keyboard-driven: arrows move the active item,
   `Enter` runs it, `Home`/`End` jump to ends; on each list change the first item becomes
   active and the grid takes focus.

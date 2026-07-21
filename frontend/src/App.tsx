@@ -59,6 +59,7 @@ function App() {
   const [dragPath, setDragPath] = useState<string>('')         // internal drag source (move)
   const [dropFolder, setDropFolder] = useState<string>('')     // folder highlighted as drop target
   const [toast, setToast] = useState<string>('')               // transient status (e.g. "Copied")
+  const [launching, setLaunching] = useState<string>('')       // path of the item playing the launch effect
 
   const gridRef = useRef<HTMLUListElement | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
@@ -140,6 +141,26 @@ function App() {
     setTab(t)
   }
 
+  // How long the launch animation plays before the window hides. Long enough to
+  // read as "it fired", short enough not to feel like lag.
+  const LAUNCH_MS = 380
+
+  // launchAndHide plays the launch effect on an item, then hides to the tray.
+  // run performs the actual launch; the effect starts immediately so the
+  // feedback is instant even if the shell takes a moment.
+  const launchAndHide = (path: string, run: () => Promise<void>) => {
+    if (launching) return // one launch at a time
+    setLaunching(path)
+    const started = Date.now()
+    run()
+      .then(() => {
+        // Let the animation finish (minus however long the launch itself took).
+        const rest = Math.max(0, LAUNCH_MS - (Date.now() - started))
+        window.setTimeout(() => { Window.Hide(); setLaunching('') }, rest)
+      })
+      .catch((err) => { setLaunching(''); setError(String(err)) })
+  }
+
   // Double-click / Enter: navigate into a Files sub-directory, otherwise open
   // the item. Launching a Program hides the window to the tray afterwards (get
   // out of the way, launcher-style); opening a File keeps the window up.
@@ -148,10 +169,11 @@ function App() {
       setFilesPath(entry.path)
       return
     }
-    const launching = tab === 'Programs'
-    KobaService.Open(entry.path)
-      .then(() => { if (launching) Window.Hide() })
-      .catch((err) => setError(String(err)))
+    if (tab === 'Programs') {
+      launchAndHide(entry.path, () => KobaService.Open(entry.path))
+      return
+    }
+    KobaService.Open(entry.path).catch((err) => setError(String(err)))
   }
 
   // When the list changes, make the first item active and move keyboard focus
@@ -304,12 +326,13 @@ function App() {
   // text as its first argument — e.g. "copy full path" in Files, switch to
   // Programs, paste onto an editor shortcut to open the file with it. Ignored
   // while a rename/modal has focus, so those keep normal paste behaviour.
-  const pasteRef = useRef({ tab, entries, activeIndex, busy: false })
+  const pasteRef = useRef({ tab, entries, activeIndex, busy: false, launch: launchAndHide })
   pasteRef.current = {
     tab,
     entries,
     activeIndex,
     busy: Boolean(renamePath) || Boolean(confirmDel) || newFolder,
+    launch: launchAndHide,
   }
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -320,9 +343,7 @@ function App() {
       const text = e.clipboardData?.getData('text')?.trim()
       if (!text) return
       e.preventDefault()
-      KobaService.RunWith(program.path, [text])
-        .then(() => Window.Hide())
-        .catch((err) => setError(String(err)))
+      st.launch(program.path, () => KobaService.RunWith(program.path, [text]))
     }
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
@@ -383,7 +404,7 @@ function App() {
             return (
               <li key={entry.path}>
                 <button
-                  className={`item ${i === activeIndex ? 'is-active' : ''} ${dropFolder === entry.path ? 'is-drop' : ''}`}
+                  className={`item ${i === activeIndex ? 'is-active' : ''} ${dropFolder === entry.path ? 'is-drop' : ''} ${launching === entry.path ? 'is-launching' : ''}`}
                   tabIndex={-1}
                   aria-selected={i === activeIndex}
                   onClick={() => { setActiveIndex(i); gridRef.current?.focus() }}
@@ -450,7 +471,7 @@ function App() {
 
   return (
     <div
-      className="app"
+      className={`app ${launching ? 'is-launching' : ''}`}
       data-file-drop-target
       data-koba-tab={tab}
       data-koba-files-dir={filesPath}

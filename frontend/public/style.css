@@ -349,6 +349,7 @@ body {
 }
 
 .item {
+  position: relative; /* positioning context for the launch ring overlay */
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -599,6 +600,73 @@ body {
   margin: 10px 8px 0;
   font-size: 11px;
   color: var(--muted);
+}
+
+/* --- Launch effect ---
+   Launching a Program hides the window, which on its own gives no sign that
+   anything happened. Instead the item flashes and pops, an accent ring
+   expands out of it, and the whole panel recedes just before it disappears —
+   so the launch reads as deliberate rather than as the window vanishing. */
+.item.is-launching {
+  border-color: var(--accent);
+  animation: launch-pop 380ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+.item.is-launching .item-icon {
+  animation: launch-icon 380ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+/* The expanding ring, drawn as an overlay so it does not affect layout. */
+.item.is-launching::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--accent);
+  border-radius: 12px;
+  animation: launch-ring 380ms ease-out both;
+  pointer-events: none;
+}
+
+@keyframes launch-pop {
+  0%   { transform: scale(1);    background: var(--panel-hover); box-shadow: 0 0 0 2px rgba(110, 168, 255, 0.35); }
+  35%  { transform: scale(0.94); background: rgba(110, 168, 255, 0.28); box-shadow: 0 0 22px 4px rgba(110, 168, 255, 0.5); }
+  100% { transform: scale(1.06); background: rgba(110, 168, 255, 0.12); box-shadow: 0 0 0 0 rgba(110, 168, 255, 0); }
+}
+
+@keyframes launch-icon {
+  0%   { transform: scale(1); }
+  35%  { transform: scale(0.88); }
+  100% { transform: scale(1.12); filter: brightness(1.25); }
+}
+
+@keyframes launch-ring {
+  0%   { opacity: 0.9; transform: scale(1); }
+  100% { opacity: 0;   transform: scale(1.45); }
+}
+
+/* The panel eases back and fades as the launch completes. */
+.app.is-launching {
+  animation: launch-panel 380ms ease-in both;
+}
+
+@keyframes launch-panel {
+  0%   { opacity: 1; transform: scale(1); }
+  55%  { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.97); }
+}
+
+/* Respect a reduced-motion preference: keep a plain highlight, no movement. */
+@media (prefers-reduced-motion: reduce) {
+  .item.is-launching,
+  .item.is-launching .item-icon,
+  .item.is-launching::after,
+  .app.is-launching {
+    animation: none;
+  }
+  .item.is-launching {
+    background: rgba(110, 168, 255, 0.28);
+    border-color: var(--accent);
+  }
 }
 
 /* --- Transient toast --- */
