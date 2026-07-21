@@ -304,6 +304,43 @@ body {
   overflow: hidden;
 }
 
+/* Add-shortcut button: floats over the grid's bottom-right corner. Being an
+   overlay it costs the icons no room, and it slides left with the panel. */
+.fab {
+  position: absolute;
+  right: 18px;
+  bottom: 16px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  color: var(--muted);
+  background: rgba(20, 22, 34, 0.9);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  --wails-draggable: no-drag;
+  transition: right 180ms cubic-bezier(0.16, 1, 0.3, 1), color 0.15s, background 0.15s, border-color 0.15s;
+}
+
+.fab:hover {
+  color: var(--text);
+  background: var(--panel-hover);
+  border-color: rgba(110, 168, 255, 0.4);
+}
+
+.fab svg {
+  width: 18px;
+  height: 18px;
+}
+
+.fab.is-open {
+  right: 218px; /* clear of the open category panel */
+}
+
 /* Pull-tab for the category panel: right edge, vertically centred. It slides
    left in step with the panel, so it always sits against the panel's edge. */
 .cat-handle {
@@ -381,7 +418,8 @@ body {
   .catlist {
     animation: none;
   }
-  .cat-handle {
+  .cat-handle,
+  .fab {
     transition: none;
   }
 }
