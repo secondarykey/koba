@@ -1151,3 +1151,98 @@ body {
   border-radius: 999px;
   --wails-draggable: no-drag;
 }
+
+/* --- Opaque mode ---
+   The window is created transparent whatever the setting says, so "not
+   transparent" means the panel stops letting the desktop through: a solid
+   background, and no backdrop blur to compute for pixels that cannot show
+   anything behind them. */
+:root[data-transparent="false"] .app {
+  background: var(--bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* --- Settings panes ---
+   Two tabs over one Save: the button commits the whole window, so the pane you
+   are not looking at gets a dot when it holds unsaved edits. */
+.settings-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings button.settings-tab {
+  position: relative;
+  padding: 8px 14px;
+  margin-bottom: -1px;
+  font-weight: 600;
+  color: var(--muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px 8px 0 0;
+}
+
+.settings button.settings-tab:hover:not(.is-active) {
+  color: var(--text);
+  background: var(--panel);
+}
+
+.settings button.settings-tab.is-active {
+  color: var(--text);
+  background: var(--panel);
+  border-color: var(--border);
+  border-bottom-color: var(--bg);
+}
+
+.tab-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  vertical-align: 1px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+
+/* Holds the panes' own spacing so the tab strip and the footer do not move
+   when the taller pane is shown. */
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* --- Toggle ---
+   A checkbox with a readable hit area: the label is the control, so the text
+   is clickable too. */
+/* A toggle is a <label>, so it has to outrank `.setting label`'s display:block
+   — otherwise it is not a flex row and the gap below does nothing. Its text is
+   also normal weight: the section's own label is the bold one. */
+.setting label.toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 0;
+  font-weight: 400;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.toggle input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* A toggle's explanation belongs to the toggle above it, not the section. */
+.toggle + .setting-help {
+  margin: 6px 0 14px 24px;
+}
+
+.toggle + .setting-help:last-child {
+  margin-bottom: 0;
+}

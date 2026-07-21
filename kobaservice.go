@@ -47,10 +47,18 @@ type KobaService struct {
 	// onIconsChanged is the same for either icon setting. May be nil.
 	onIconsChanged func(size string)
 
+	// onAlwaysOnTopChanged applies the window flag; only the backend can.
+	onAlwaysOnTopChanged func(on bool)
+
+	// onTransparentChanged tells the launcher window to repaint its panel.
+	onTransparentChanged func(on bool)
+
 	mu             sync.Mutex
 	root           string            // working directory; changeable from Settings
 	iconSize       string            // grid icon size tier; changeable from Settings
 	iconResolution int               // extraction size in pixels; ditto
+	alwaysOnTop    bool              // launcher floats above other windows
+	transparent    bool              // desktop shows through the launcher's panel
 	icons          map[string]string // "pixels|path" -> PNG data URL cache
 }
 
@@ -60,8 +68,53 @@ func NewKobaService(cfg Config) *KobaService {
 		root:           cfg.Root,
 		iconSize:       validIconSize(cfg.IconSize),
 		iconResolution: validIconResolution(cfg.IconResolution),
+		alwaysOnTop:    cfg.AlwaysOnTop,
+		transparent:    cfg.Transparent,
 		icons:          make(map[string]string),
 	}
+}
+
+// AlwaysOnTop reports whether the launcher floats above other windows.
+func (s *KobaService) AlwaysOnTop() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.alwaysOnTop
+}
+
+// SetAlwaysOnTop turns the launcher's always-on-top flag on or off and persists
+// it. Only the backend can move the window flag, so main injects the handler.
+func (s *KobaService) SetAlwaysOnTop(on bool) error {
+	s.mu.Lock()
+	s.alwaysOnTop = on
+	s.mu.Unlock()
+
+	if s.onAlwaysOnTopChanged != nil {
+		s.onAlwaysOnTopChanged(on)
+	}
+	return s.persist()
+}
+
+// Transparent reports whether the desktop shows through the launcher's panel.
+func (s *KobaService) Transparent() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.transparent
+}
+
+// SetTransparent turns the launcher's see-through panel on or off and persists
+// it. The window itself is always created transparent — what this changes is
+// how opaque the frontend paints its panel, which is what the transparency
+// actually looks like and, unlike the window flag, can be changed without
+// recreating the window.
+func (s *KobaService) SetTransparent(on bool) error {
+	s.mu.Lock()
+	s.transparent = on
+	s.mu.Unlock()
+
+	if s.onTransparentChanged != nil {
+		s.onTransparentChanged(on)
+	}
+	return s.persist()
 }
 
 // IconSize returns the current grid icon size tier.
@@ -147,7 +200,13 @@ func (s *KobaService) iconPixels() int {
 // another.
 func (s *KobaService) persist() error {
 	s.mu.Lock()
-	cfg := Config{Root: s.root, IconSize: s.iconSize, IconResolution: s.iconResolution}
+	cfg := Config{
+		Root:           s.root,
+		IconSize:       s.iconSize,
+		IconResolution: s.iconResolution,
+		AlwaysOnTop:    s.alwaysOnTop,
+		Transparent:    s.transparent,
+	}
 	s.mu.Unlock()
 	return saveConfig(cfg)
 }

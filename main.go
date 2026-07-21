@@ -70,7 +70,7 @@ func main() {
 		Hidden:         true,
 		Frameless:      true, // custom title bar / drag handled in the frontend
 		EnableFileDrop: true, // register files by dragging them onto the window
-		AlwaysOnTop:    true, // keep the launcher floating above other windows
+		AlwaysOnTop:    cfg.AlwaysOnTop, // keep the launcher above other windows
 		MinWidth:       600,
 		MinHeight:      260,
 		// Short and wide: tall enough for about three rows of icons, so the
@@ -141,6 +141,18 @@ func main() {
 	// to restyle; the resolution only affects what the backend hands back.
 	koba.onIconsChanged = func(size string) {
 		app.Event.Emit("koba:iconschanged", size)
+	}
+
+	// Always-on-top is a real window flag, so only the backend can move it.
+	koba.onAlwaysOnTopChanged = func(on bool) {
+		win.SetAlwaysOnTop(on)
+	}
+
+	// Transparency is what the frontend paints, not a window flag: the window
+	// is created transparent either way and the panel decides how much of the
+	// desktop comes through. That keeps it changeable without a restart.
+	koba.onTransparentChanged = func(on bool) {
+		app.Event.Emit("koba:transparentchanged", on)
 	}
 
 	// showWindow reveals and focuses the window — the action for the tray's

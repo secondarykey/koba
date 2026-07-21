@@ -20,6 +20,10 @@ type Config struct {
 	// IconResolution is the pixel size icons are extracted at, independently of
 	// how large they are drawn; one of iconResolutions.
 	IconResolution int `json:"iconResolution"`
+	// AlwaysOnTop keeps the launcher floating above other windows.
+	AlwaysOnTop bool `json:"alwaysOnTop"`
+	// Transparent lets the desktop show through the launcher's panel.
+	Transparent bool `json:"transparent"`
 }
 
 // The sizes the Windows shell actually holds artwork at (SHIL_SMALL, _LARGE,
@@ -115,6 +119,8 @@ func loadConfig() (Config, error) {
 		Root:           root,
 		IconSize:       IconSizeMedium,
 		IconResolution: recommendedIconResolution(IconSizeMedium),
+		AlwaysOnTop:    true,
+		Transparent:    true,
 	}
 
 	path, err := configPath()
@@ -129,7 +135,14 @@ func loadConfig() (Config, error) {
 		return cfg, fmt.Errorf("read %s: %w", path, err)
 	}
 
-	var stored Config
+	// The booleans default to true, so they are read through pointers: a plain
+	// bool cannot tell "off" from "absent", and a config written before these
+	// settings existed would silently turn both of them off.
+	var stored struct {
+		Config
+		AlwaysOnTop *bool `json:"alwaysOnTop"`
+		Transparent *bool `json:"transparent"`
+	}
 	if err := json.Unmarshal(data, &stored); err != nil {
 		return cfg, fmt.Errorf("parse %s: %w", path, err)
 	}
@@ -138,6 +151,12 @@ func loadConfig() (Config, error) {
 	}
 	cfg.IconSize = validIconSize(stored.IconSize)
 	cfg.IconResolution = validIconResolution(stored.IconResolution)
+	if stored.AlwaysOnTop != nil {
+		cfg.AlwaysOnTop = *stored.AlwaysOnTop
+	}
+	if stored.Transparent != nil {
+		cfg.Transparent = *stored.Transparent
+	}
 	return cfg, nil
 }
 

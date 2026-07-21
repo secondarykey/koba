@@ -88,10 +88,12 @@ headless HTTP server (no native GUI).
   so "copy full path" in Files then paste onto an editor opens that file; on Files it
   completes a cut. Suppressed while a rename/modal is up.
 - **Settings.** The tray's **Settings...** opens a *second window* — framed and opaque,
-  unlike the launcher — holding the working directory and the grid's icon size. It
+  unlike the launcher — split into two panes: **Display** (icon size, icon resolution,
+  always-on-top, transparency) and **Directory** (the working directory). It
   shares the frontend bundle and is selected by the `?window=settings` query. **One
-  Save applies the whole page**, so the window never shows a mix of applied and pending
-  values. Changing the working directory creates the new
+  Save applies the whole window, both panes**, since a Save that committed only the
+  visible pane would quietly drop the edits on the other; the pane you are not looking
+  at grows a dot when it holds unsaved edits, so they are never invisible. Changing the working directory creates the new
   directory's `Apps/`/`Files/`; **nothing is copied out of the
   old directory**, since the point is to aim koba at a directory the user keeps, not to
   migrate their data. The backend then emits `koba:rootchanged` so the launcher window
@@ -111,6 +113,15 @@ headless HTTP server (no native GUI).
   `recommendedIconResolution` pairs a grid size with the smallest artwork at least that
   large, and Settings pre-selects it when the grid size changes — a starting point, not
   a coupling: `SetIconSize` never moves the resolution itself.
+- **Always on top / transparency**, both defaulting on. Always-on-top is a real window
+  flag, so `SetAlwaysOnTop` goes back through `main` to `win.SetAlwaysOnTop`.
+  Transparency is **not** a window flag here: the window is created transparent either
+  way and the setting controls how opaque the *frontend* paints `.app`
+  (`data-transparent` on `<html>`, `koba:transparentchanged` to update it live). Doing
+  it that way is what makes it changeable without recreating the window, and the
+  visible result is the same thing. Both are stored as `*bool` when **reading** the
+  config — a plain `bool` cannot tell "off" from "absent", so a config written before
+  these settings existed would come back with both switched off.
 - Either icon setting emits **`koba:iconschanged`**, which re-styles **and re-lists** —
   the icons are re-extracted, not just rescaled. The extraction size is part of the
   icon cache key, so each resolution caches separately and going back to one already
@@ -183,7 +194,8 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   become the frontend API: `Root`, `DefaultRoot`, `SetRoot`, `PickRoot`, `CategoryRoot`,
   `List`, `ListDir`, `Open`,
   `IconSize`, `SetIconSize`, `IconResolution`, `SetIconResolution`, `IconResolutions`,
-  `RecommendedIconResolution`, plus the Explorer/launch operations `Rename`, `Move`, `CreateFolder`,
+  `RecommendedIconResolution`, `AlwaysOnTop`, `SetAlwaysOnTop`, `Transparent`,
+  `SetTransparent`, plus the Explorer/launch operations `Rename`, `Move`, `CreateFolder`,
   `Delete`, `CopyToClipboard`, `CopyText`, `RunWith`, `AddShortcut`. `Move`, `Delete`
   and `CopyToClipboard` take **slices** (the Files grid is multi-select) and differ in
   how they fail: `Delete` and `CopyToClipboard` validate everything up front so a
@@ -205,7 +217,7 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `s.root` directly outside that accessor is a bug. `SetRoot` also empties the icon
   cache, since none of the cached paths are on screen any more.
 - `config.go` — the persisted `Config` (working directory, icon size tier, icon
-  resolution), stored as
+  resolution, always-on-top, transparency), stored as
   JSON under `os.UserConfigDir()/koba/config.json`, plus the `iconTierCSSPixels` and
   `iconResolutions` tables and `recommendedIconResolution`.
   Loading is deliberately forgiving:

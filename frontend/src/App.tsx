@@ -178,6 +178,20 @@ function App() {
     return () => { off() }
   }, [])
 
+  // Transparency: the window is always created transparent, so what the setting
+  // actually controls is how opaque the panel paints itself (style.css keys off
+  // data-transparent). Purely visual, hence no reload.
+  useEffect(() => {
+    const apply = (on: boolean) => {
+      document.documentElement.dataset.transparent = on ? 'true' : 'false'
+    }
+    KobaService.Transparent().then(apply).catch(() => {})
+    const off = Events.On('koba:transparentchanged', (ev: { data?: boolean }) => {
+      if (typeof ev.data === 'boolean') apply(ev.data)
+    })
+    return () => { off() }
+  }, [])
+
   const selectTab = (t: Tab) => {
     if (t === 'Files') setFilesPath(filesRoot)
     if (t === 'Apps') setSelectedCat(appsRoot)
