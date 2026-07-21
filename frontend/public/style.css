@@ -9,6 +9,9 @@
   --tile: 104px;
   --name-size: 12px;
 
+  /* Settings: one row of controls, one height. */
+  --field-height: 34px;
+
   --bg: #06070f;
   --panel: rgba(255, 255, 255, 0.04);
   --panel-hover: rgba(255, 255, 255, 0.09);
@@ -957,15 +960,29 @@ body {
   border-radius: 4px;
 }
 
+/* The field is one line, so the row is one line: centre rather than stretch,
+   and pin the height. Left to `align-items: stretch` the input and the Browse
+   button grow to whatever the row ends up being, which turns a text field into
+   a tall slab the moment anything gives the row extra height. */
 .setting-row {
   display: flex;
+  align-items: center;
   gap: 8px;
+}
+
+.setting-row input,
+.setting-row button {
+  flex: none;
+  height: var(--field-height);
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 .setting-row input {
   flex: 1;
   min-width: 0;
-  padding: 7px 10px;
+  padding-left: 10px;
+  padding-right: 10px;
   font: inherit;
   color: var(--text);
   background: var(--panel);
@@ -1042,9 +1059,16 @@ body {
 
 .settings-actions {
   display: flex;
+  align-items: center; /* same reason as .setting-row */
   justify-content: flex-end;
   gap: 8px;
   margin-top: auto;
+}
+
+.settings-actions button {
+  height: var(--field-height);
+  padding-top: 0;
+  padding-bottom: 0;
 }
 
 /* Icon-size picker: three tiles carrying a swatch at half the real icon size,
