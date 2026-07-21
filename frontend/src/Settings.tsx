@@ -72,14 +72,17 @@ export default function Settings() {
       <h1>Settings</h1>
 
       <section className="setting">
-        <label htmlFor="root">Working directory</label>
+        {/* Not id="root": that is the app's mount element, and #root carries
+            width/height 100vw/vh — an id collision hands the field the whole
+            viewport's height. */}
+        <label htmlFor="setting-root">Working directory</label>
         <p className="setting-help">
           Where koba keeps <code>Apps/</code> and <code>Files/</code>. Both are created
           if they are missing. Changing this does not move anything out of the old folder.
         </p>
         <div className="setting-row">
           <input
-            id="root"
+            id="setting-root"
             type="text"
             value={draft}
             spellCheck={false}

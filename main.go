@@ -95,8 +95,10 @@ func main() {
 	settingsWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "koba settings",
 		Hidden:           true,
-		Width:            560,
-		Height:           340,
+		Width:  560,
+		// Tall enough for the whole page (measured at ~420px of content), so it
+		// does not open already scrolled.
+		Height:           470,
 		MinWidth:         420,
 		MinHeight:        260,
 		BackgroundColour: application.NewRGB(11, 13, 24),
