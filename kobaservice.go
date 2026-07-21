@@ -36,16 +36,36 @@ type KobaService struct {
 	// toolkit and the non-Windows build. May be nil in headless/server mode.
 	pickExe func() (string, error)
 
-	mu    sync.Mutex
-	icons map[string]string // path -> PNG data URL cache
+	mu       sync.Mutex
+	iconSize int               // device pixels each icon is extracted at
+	icons    map[string]string // "size|path" -> PNG data URL cache
 }
+
+// defaultIconSize is the device-pixel size icons are extracted at until the
+// frontend says otherwise. Two device pixels per the 48 CSS px the grid draws
+// at, so the icons stay sharp on a 200% display.
+const defaultIconSize = 96
 
 // NewKobaService creates the service rooted at the given working directory.
 func NewKobaService(root string) *KobaService {
 	return &KobaService{
-		root:  root,
-		icons: make(map[string]string),
+		root:     root,
+		iconSize: defaultIconSize,
+		icons:    make(map[string]string),
 	}
+}
+
+// SetIconSize changes the size, in device pixels, icons are extracted at — the
+// frontend calls this when the user picks a different grid icon size (and
+// should multiply by devicePixelRatio). Icons already cached at another size
+// stay cached, so switching back and forth costs nothing.
+func (s *KobaService) SetIconSize(size int) {
+	if size <= 0 {
+		size = defaultIconSize
+	}
+	s.mu.Lock()
+	s.iconSize = size
+	s.mu.Unlock()
 }
 
 // ensureDirs creates the working directory and its Programs/Files children.
@@ -419,22 +439,25 @@ func (s *KobaService) validatePath(path string) error {
 	return nil
 }
 
-// icon returns the cached icon for path, extracting and caching it on first use.
+// icon returns the cached icon for path at the current icon size, extracting
+// and caching it on first use.
 func (s *KobaService) icon(path string) string {
 	s.mu.Lock()
-	if cached, ok := s.icons[path]; ok {
+	size := s.iconSize
+	key := fmt.Sprintf("%d|%s", size, path)
+	if cached, ok := s.icons[key]; ok {
 		s.mu.Unlock()
 		return cached
 	}
 	s.mu.Unlock()
 
-	data, err := iconForFile(path) // platform-specific (see icon_*.go)
+	data, err := iconForFile(path, size) // platform-specific (see icon_*.go)
 	if err != nil {
 		data = "" // fall back to a frontend placeholder
 	}
 
 	s.mu.Lock()
-	s.icons[path] = data
+	s.icons[key] = data
 	s.mu.Unlock()
 	return data
 }

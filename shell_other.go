@@ -34,6 +34,6 @@ func showProperties(string) error {
 }
 
 // iconForFile has no cross-platform implementation; the UI shows a placeholder.
-func iconForFile(string) (string, error) {
+func iconForFile(string, int) (string, error) {
 	return "", nil
 }
