@@ -11,11 +11,56 @@ const ICON_SIZES = [
   { value: 'large', label: 'Large', px: 72 },
 ]
 
-type Pane = 'display' | 'directory'
+type Pane = 'display' | 'hotkey' | 'directory'
 const PANES: { value: Pane; label: string }[] = [
   { value: 'display', label: 'Display' },
+  { value: 'hotkey', label: 'Hotkey' },
   { value: 'directory', label: 'Directory' },
 ]
+
+// The non-character keys a hotkey may end on, keyed by KeyboardEvent.code and
+// spelled the way normalizeHotkey in config.go writes them. Escape is missing on
+// purpose: while recording it cancels, which is what Escape means everywhere
+// else and is worth more than being able to bind it.
+const NAMED_KEYS: Record<string, string> = {
+  Space: 'Space',
+  Enter: 'Enter',
+  NumpadEnter: 'Enter',
+  Tab: 'Tab',
+  Backspace: 'Backspace',
+  Delete: 'Delete',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'Page Up',
+  PageDown: 'Page Down',
+  ArrowUp: 'Up',
+  ArrowDown: 'Down',
+  ArrowLeft: 'Left',
+  ArrowRight: 'Right',
+}
+
+// hotkeyFromEvent turns a keypress into koba's accelerator spelling, or null
+// while only modifiers are held (so the field can wait for the real key).
+//
+// It reads event.code, not event.key: the key a modifier combination *produces*
+// is not the key that was pressed — Alt+K reports a dead key or a symbol
+// depending on the layout — whereas the code names the physical key, which is
+// what the OS binds a global shortcut to.
+function hotkeyFromEvent(e: React.KeyboardEvent): string | null {
+  const mods: string[] = []
+  if (e.ctrlKey) mods.push('Ctrl')
+  if (e.altKey) mods.push('Alt')
+  if (e.shiftKey) mods.push('Shift')
+
+  const { code } = e
+  let key = NAMED_KEYS[code] ?? ''
+  if (!key && /^Key[A-Z]$/.test(code)) key = code.slice(3)
+  if (!key && /^(Digit|Numpad)[0-9]$/.test(code)) key = code.slice(-1)
+  if (!key && /^F([1-9]|1[0-9]|2[0-4])$/.test(code)) key = code
+  if (!key) return null
+
+  return [...mods, key].join('+')
+}
 
 // A labelled on/off switch. Used for the settings that are simply on or off,
 // where a two-button picker would be more chrome than the choice deserves.
@@ -58,6 +103,10 @@ export default function Settings() {
   const [savedOnTop, setSavedOnTop] = useState(true)
   const [transparent, setTransparent] = useState(true)
   const [savedTransparent, setSavedTransparent] = useState(true)
+  const [hotkey, setHotkey] = useState('')
+  const [savedHotkey, setSavedHotkey] = useState('')
+  const [defaultHotkey, setDefaultHotkey] = useState('')
+  const [recording, setRecording] = useState(false)
   const [status, setStatus] = useState<Status>({ kind: 'idle', text: '' })
   const [busy, setBusy] = useState(false)
 
@@ -69,6 +118,8 @@ export default function Settings() {
     KobaService.IconResolutions().then((r) => setResolutions(r ?? []))
     KobaService.AlwaysOnTop().then((v) => { setOnTop(v); setSavedOnTop(v) })
     KobaService.Transparent().then((v) => { setTransparent(v); setSavedTransparent(v) })
+    KobaService.Hotkey().then((h) => { setHotkey(h); setSavedHotkey(h) })
+    KobaService.DefaultHotkey().then(setDefaultHotkey).catch(() => {})
   }, [])
 
   const touch = () => setStatus({ kind: 'idle', text: '' })
@@ -81,6 +132,30 @@ export default function Settings() {
     try {
       setResolution(await KobaService.RecommendedIconResolution(size))
     } catch { /* leave the current resolution alone */ }
+  }, [])
+
+  // A global hotkey fires while the user is typing in another application, so
+  // it has to be held with Ctrl or Alt — Shift alone would take that key away
+  // from every other program. The backend enforces the same rule; checking it
+  // here too is what lets the field say so the moment it is recorded.
+  const hotkeyMods = hotkey.split('+').slice(0, -1)
+  const hotkeyValid = hotkeyMods.includes('Ctrl') || hotkeyMods.includes('Alt')
+  const hotkeyDirty = hotkeyValid && hotkey !== savedHotkey
+
+  // Recording: the field takes the next combination pressed. Modifier-only
+  // presses are ignored so the combination can be built up, and Escape leaves
+  // recording without changing anything.
+  const record = useCallback((e: React.KeyboardEvent) => {
+    e.preventDefault()
+    if (e.code === 'Escape') {
+      setRecording(false)
+      return
+    }
+    const combo = hotkeyFromEvent(e)
+    if (!combo) return
+    setHotkey(combo)
+    setRecording(false)
+    touch()
   }, [])
 
   const browse = useCallback(async () => {
@@ -124,6 +199,15 @@ export default function Settings() {
         setDraft(applied)
         setSaved(applied)
       }
+      // Last, because it is the one setting the OS can refuse (another app may
+      // already own the combination): everything else is committed by then, and
+      // the pane stays dirty with the rejected combination still on screen so
+      // it can be changed and saved again.
+      if (hotkeyDirty) {
+        const applied = await KobaService.SetHotkey(hotkey)
+        setHotkey(applied)
+        setSavedHotkey(applied)
+      }
       setStatus({ kind: 'saved', text: 'Saved.' })
     } catch (e) {
       setStatus({ kind: 'error', text: String(e) })
@@ -131,7 +215,7 @@ export default function Settings() {
       setBusy(false)
     }
   }, [draft, saved, iconSize, savedIconSize, resolution, savedResolution,
-      onTop, savedOnTop, transparent, savedTransparent])
+      onTop, savedOnTop, transparent, savedTransparent, hotkey, hotkeyDirty])
 
   const displayDirty =
     iconSize !== savedIconSize ||
@@ -139,7 +223,12 @@ export default function Settings() {
     onTop !== savedOnTop ||
     transparent !== savedTransparent
   const directoryDirty = draft.trim() !== '' && draft !== saved
-  const dirty = displayDirty || directoryDirty
+  const paneDirty: Record<Pane, boolean> = {
+    display: displayDirty,
+    hotkey: hotkeyDirty,
+    directory: directoryDirty,
+  }
+  const dirty = displayDirty || hotkeyDirty || directoryDirty
 
   return (
     <div className="settings">
@@ -156,8 +245,7 @@ export default function Settings() {
             {p.label}
             {/* A dot on the pane you are not looking at, so unsaved edits over
                 there are not invisible. */}
-            {p.value !== pane &&
-              (p.value === 'display' ? displayDirty : directoryDirty) && (
+            {p.value !== pane && paneDirty[p.value] && (
               <span className="tab-dot" aria-label="unsaved changes" />
             )}
           </button>
@@ -165,7 +253,7 @@ export default function Settings() {
       </div>
 
       <div className="settings-body">
-        {pane === 'display' ? (
+        {pane === 'display' && (
           <>
             <section className="setting">
               <label>Icon size</label>
@@ -233,7 +321,51 @@ export default function Settings() {
               </p>
             </section>
           </>
-        ) : (
+        )}
+
+        {pane === 'hotkey' && (
+          <section className="setting">
+            <label id="setting-hotkey-label">Show / hide koba</label>
+            <p className="setting-help">
+              The one shortcut that works from anywhere, whatever application you are in:
+              it brings the launcher up, and puts it away again. Everything else koba
+              listens for only works while its window is open.
+            </p>
+            <div className="setting-row">
+              <button
+                type="button"
+                aria-labelledby="setting-hotkey-label"
+                className={`hotkey-field${recording ? ' is-recording' : ''}`}
+                onClick={() => { setRecording(true); touch() }}
+                onKeyDown={recording ? record : undefined}
+                onBlur={() => setRecording(false)}
+              >
+                {recording ? 'Press a combination...' : hotkey || '-'}
+              </button>
+              {defaultHotkey && hotkey !== defaultHotkey && (
+                <button
+                  type="button"
+                  onClick={() => { setHotkey(defaultHotkey); setRecording(false); touch() }}
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+            {hotkey && !hotkeyValid ? (
+              <p className="setting-note is-warning">
+                Hold Ctrl or Alt as well. A shortcut this global would otherwise take the
+                key away from every other application.
+              </p>
+            ) : (
+              <p className="setting-note">
+                If another application already owns the combination, saving reports it and
+                the old shortcut keeps working.
+              </p>
+            )}
+          </section>
+        )}
+
+        {pane === 'directory' && (
           <section className="setting">
             {/* Not id="root": that is the app's mount element, and #root carries
                 width/height 100vw/vh — an id collision hands the field the whole
@@ -266,6 +398,7 @@ export default function Settings() {
           </section>
         )}
       </div>
+
 
       <div className={`settings-status ${status.kind}`}>{status.text}</div>
 

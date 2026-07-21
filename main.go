@@ -21,6 +21,12 @@ const hideFallback = 500 * time.Millisecond
 // lock exists to prevent.
 const singleInstanceID = "com.secondarykey.koba"
 
+// showLabel is the tray's "Show" entry, which spells out the current hotkey —
+// the only place the combination is visible without opening Settings.
+func showLabel(hotkey string) string {
+	return "Show  (" + hotkey + ")"
+}
+
 // Wails uses Go's `embed` package to embed the frontend files into the binary.
 // Any files in the frontend/dist folder will be embedded into the binary and
 // made available to the frontend.
@@ -93,8 +99,8 @@ func main() {
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:          "koba",
 		Hidden:         true,
-		Frameless:      true, // custom title bar / drag handled in the frontend
-		EnableFileDrop: true, // register files by dragging them onto the window
+		Frameless:      true,            // custom title bar / drag handled in the frontend
+		EnableFileDrop: true,            // register files by dragging them onto the window
 		AlwaysOnTop:    cfg.AlwaysOnTop, // keep the launcher above other windows
 		MinWidth:       600,
 		MinHeight:      260,
@@ -118,8 +124,8 @@ func main() {
 	// one and shown from the tray. It shares the frontend bundle and selects
 	// its view with a URL query (see frontend/src/main.tsx).
 	settingsWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "koba settings",
-		Hidden:           true,
+		Title:  "koba settings",
+		Hidden: true,
 		Width:  560,
 		// Tall enough for the whole page (measured at ~590px of content), so it
 		// does not open already scrolled.
@@ -216,10 +222,33 @@ func main() {
 
 	// Global hotkey: toggle the window even when koba is not the focused
 	// application. Registration can fail if another app already owns the combo,
-	// so treat that as non-fatal.
-	const showHotkey = "Ctrl+Alt+K"
-	if err := app.GlobalShortcut.Register(showHotkey, toggleWindow); err != nil {
-		log.Printf("could not register global shortcut %q: %v", showHotkey, err)
+	// so treat that as non-fatal — koba is still reachable from the tray, and
+	// Settings can be used to choose a combination that is free.
+	if err := app.GlobalShortcut.Register(koba.Hotkey(), toggleWindow); err != nil {
+		log.Printf("could not register global shortcut %q: %v", koba.Hotkey(), err)
+	}
+
+	// showItem is the tray entry that spells the hotkey out; it is relabelled
+	// whenever the hotkey changes. Declared here so onHotkeyChanged, defined
+	// before the menu is built, can close over it.
+	var showItem *application.MenuItem
+
+	// Changing the hotkey from Settings: bind the new combination first, and
+	// only drop the old one once that succeeded, so a rejected combination
+	// leaves the working shortcut in place rather than none at all.
+	koba.onHotkeyChanged = func(from, to string) error {
+		if err := app.GlobalShortcut.Register(to, toggleWindow); err != nil {
+			return err
+		}
+		if err := app.GlobalShortcut.Unregister(from); err != nil {
+			// The new one is bound and working; the old one lingering is worth a
+			// log line, not a failed save.
+			log.Printf("could not release the previous global shortcut %q: %v", from, err)
+		}
+		if showItem != nil {
+			showItem.SetLabel(showLabel(to))
+		}
+		return nil
 	}
 
 	// exiting distinguishes a real quit (via the tray "Exit") from the user
@@ -296,7 +325,7 @@ func main() {
 	}
 
 	menu := app.NewMenu()
-	menu.Add("Show  (" + showHotkey + ")").OnClick(func(*application.Context) { showWindow() })
+	showItem = menu.Add(showLabel(koba.Hotkey())).OnClick(func(*application.Context) { showWindow() })
 	menu.Add("Settings...").OnClick(func(*application.Context) {
 		settingsWin.Show().Focus()
 	})

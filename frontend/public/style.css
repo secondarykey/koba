@@ -1126,6 +1126,34 @@ body {
   line-height: 1.5;
 }
 
+/* The note that says the combination on screen cannot be bound. Same shape as
+   the plain note so switching between them does not move the layout. */
+.setting-note.is-warning {
+  color: var(--danger);
+}
+
+/* The hotkey field: a button that looks like the text input next to it, since
+   it is where a value goes even though it is typed into rather than edited.
+   The combination is set in a monospace face so Ctrl+Alt+K reads as keys. */
+.settings button.hotkey-field {
+  flex: 1;
+  justify-content: flex-start;
+  min-width: 0;
+  height: var(--field-height);
+  padding-top: 0;
+  padding-bottom: 0;
+  text-align: left;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.02em;
+}
+
+.settings button.hotkey-field.is-recording {
+  color: var(--muted);
+  border-color: var(--accent);
+  font-family: inherit; /* the prompt is prose, not a combination */
+  letter-spacing: normal;
+}
+
 /* --- Files multi-select ---
    Selection and keyboard focus are different things: several items can be
    selected, but only one is active. Selection is the fill, active is the ring,

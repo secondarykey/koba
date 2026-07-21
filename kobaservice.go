@@ -53,12 +53,19 @@ type KobaService struct {
 	// onTransparentChanged tells the launcher window to repaint its panel.
 	onTransparentChanged func(on bool)
 
+	// onHotkeyChanged rebinds the global shortcut. Only the backend owns the
+	// registration, and it is the one thing here that can be refused by the
+	// operating system — another application may already hold the combination —
+	// so unlike the other handlers it reports an error.
+	onHotkeyChanged func(from, to string) error
+
 	mu             sync.Mutex
 	root           string            // working directory; changeable from Settings
 	iconSize       string            // grid icon size tier; changeable from Settings
 	iconResolution int               // extraction size in pixels; ditto
 	alwaysOnTop    bool              // launcher floats above other windows
 	transparent    bool              // desktop shows through the launcher's panel
+	hotkey         string            // global show/hide shortcut
 	icons          map[string]string // "pixels|path" -> PNG data URL cache
 }
 
@@ -70,6 +77,7 @@ func NewKobaService(cfg Config) *KobaService {
 		iconResolution: validIconResolution(cfg.IconResolution),
 		alwaysOnTop:    cfg.AlwaysOnTop,
 		transparent:    cfg.Transparent,
+		hotkey:         validHotkey(cfg.Hotkey),
 		icons:          make(map[string]string),
 	}
 }
@@ -115,6 +123,49 @@ func (s *KobaService) SetTransparent(on bool) error {
 		s.onTransparentChanged(on)
 	}
 	return s.persist()
+}
+
+// Hotkey returns the global shortcut that shows and hides the launcher.
+func (s *KobaService) Hotkey() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.hotkey
+}
+
+// DefaultHotkey is the combination koba ships with, for Settings' "reset".
+func (s *KobaService) DefaultHotkey() string {
+	return defaultHotkey
+}
+
+// SetHotkey rebinds the global show/hide shortcut and persists it. Rebinding is
+// attempted *before* anything is stored: the operating system can refuse a
+// combination another application already owns, and a config naming a shortcut
+// that is not actually bound would leave the launcher unreachable from the
+// keyboard with Settings claiming otherwise. On refusal the old hotkey stays
+// registered and the error is passed back to the settings window.
+func (s *KobaService) SetHotkey(hotkey string) (string, error) {
+	normalized, err := normalizeHotkey(hotkey)
+	if err != nil {
+		return s.Hotkey(), err
+	}
+
+	s.mu.Lock()
+	previous := s.hotkey
+	s.mu.Unlock()
+	if normalized == previous {
+		return previous, nil
+	}
+
+	if s.onHotkeyChanged != nil {
+		if err := s.onHotkeyChanged(previous, normalized); err != nil {
+			return previous, err
+		}
+	}
+
+	s.mu.Lock()
+	s.hotkey = normalized
+	s.mu.Unlock()
+	return normalized, s.persist()
 }
 
 // IconSize returns the current grid icon size tier.
@@ -206,6 +257,7 @@ func (s *KobaService) persist() error {
 		IconResolution: s.iconResolution,
 		AlwaysOnTop:    s.alwaysOnTop,
 		Transparent:    s.transparent,
+		Hotkey:         s.hotkey,
 	}
 	s.mu.Unlock()
 	return saveConfig(cfg)
@@ -394,8 +446,9 @@ func (s *KobaService) listDir(dir string) ([]Entry, error) {
 // returns the destination base name. Routing (see README):
 //   - .lnk shortcuts        -> Apps/
 //   - any other file        -> Files/, or, when the Files tab is the one being
-//                              viewed, the directory it is currently showing
-//                              (filesDir).
+//     viewed, the directory it is currently showing
+//     (filesDir).
+//
 // A same-named entry already present at the destination is reported as an
 // error (no overwrite). Directories are not supported.
 func (s *KobaService) registerDropped(srcPath, tab, filesDir string) (string, error) {

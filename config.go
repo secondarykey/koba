@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode/utf8"
 )
 
 // appName is the directory koba keeps its own configuration under, inside the
@@ -24,6 +28,118 @@ type Config struct {
 	AlwaysOnTop bool `json:"alwaysOnTop"`
 	// Transparent lets the desktop show through the launcher's panel.
 	Transparent bool `json:"transparent"`
+	// Hotkey is the global shortcut that shows/hides the launcher.
+	Hotkey string `json:"hotkey"`
+}
+
+// defaultHotkey is the global shortcut koba ships with.
+const defaultHotkey = "Ctrl+Alt+K"
+
+// The modifiers a hotkey may use, in the order they are written back. The
+// Windows key is deliberately absent: the shell reserves most Win+key
+// combinations, so the setting would frequently fail to register — and Wails
+// spells that modifier "Super", which is not what is printed on the key.
+var hotkeyModifiers = []string{"Ctrl", "Alt", "Shift"}
+
+// hotkeyNamedKeys are the non-character keys a hotkey may end on, mapped from
+// the lowercase spelling Wails parses to the one shown in Settings.
+var hotkeyNamedKeys = map[string]string{
+	"space":     "Space",
+	"enter":     "Enter",
+	"return":    "Return",
+	"escape":    "Escape",
+	"tab":       "Tab",
+	"backspace": "Backspace",
+	"delete":    "Delete",
+	"home":      "Home",
+	"end":       "End",
+	"page up":   "Page Up",
+	"page down": "Page Down",
+	"up":        "Up",
+	"down":      "Down",
+	"left":      "Left",
+	"right":     "Right",
+}
+
+// normalizeHotkey validates an accelerator and returns it in koba's canonical
+// spelling (modifiers in hotkeyModifiers order, then the key). The string it
+// returns is what gets stored, shown, and handed to Wails — Wails re-parses and
+// re-orders it itself, so any equivalent spelling would register the same
+// combination, but one canonical form keeps "did this change?" a string
+// comparison.
+//
+// A hotkey must include Ctrl or Alt. It is global — it fires while the user is
+// typing in another application — so a bare key, or one held only with Shift,
+// would take that key away from every other program on the machine.
+func normalizeHotkey(hotkey string) (string, error) {
+	parts := strings.Split(hotkey, "+")
+	if len(parts) < 2 {
+		return "", fmt.Errorf("%q needs a modifier and a key, like %s", hotkey, defaultHotkey)
+	}
+
+	var mods []string
+	for _, part := range parts[:len(parts)-1] {
+		part = strings.TrimSpace(part)
+		known := ""
+		for _, mod := range hotkeyModifiers {
+			if strings.EqualFold(part, mod) {
+				known = mod
+				break
+			}
+		}
+		if known == "" {
+			return "", fmt.Errorf("%q is not one of %s", part, strings.Join(hotkeyModifiers, ", "))
+		}
+		if slices.Contains(mods, known) {
+			return "", fmt.Errorf("%s is given twice", known)
+		}
+		mods = append(mods, known)
+	}
+	if !slices.Contains(mods, "Ctrl") && !slices.Contains(mods, "Alt") {
+		return "", fmt.Errorf("a global hotkey must include Ctrl or Alt")
+	}
+	// Back into the fixed order, so Alt+Ctrl+K and Ctrl+Alt+K are one string.
+	sorted := make([]string, 0, len(mods))
+	for _, mod := range hotkeyModifiers {
+		if slices.Contains(mods, mod) {
+			sorted = append(sorted, mod)
+		}
+	}
+
+	key, err := normalizeHotkeyKey(parts[len(parts)-1])
+	if err != nil {
+		return "", err
+	}
+	return strings.Join(append(sorted, key), "+"), nil
+}
+
+// normalizeHotkeyKey validates the final component of a hotkey: a single
+// character, a function key, or one of hotkeyNamedKeys.
+func normalizeHotkeyKey(key string) (string, error) {
+	key = strings.TrimSpace(key)
+	if named, ok := hotkeyNamedKeys[strings.ToLower(key)]; ok {
+		return named, nil
+	}
+	if fn := strings.ToUpper(key); len(fn) >= 2 && fn[0] == 'F' {
+		if n, err := strconv.Atoi(fn[1:]); err == nil && n >= 1 && n <= 24 {
+			return fn, nil
+		}
+	}
+	if utf8.RuneCountInString(key) == 1 {
+		return strings.ToUpper(key), nil
+	}
+	return "", fmt.Errorf("%q is not a key koba can bind", key)
+}
+
+// validHotkey snaps an unusable hotkey back to the default, so a config written
+// before the setting existed — or edited by hand into nonsense — still leaves
+// the launcher reachable from the keyboard.
+func validHotkey(hotkey string) string {
+	normalized, err := normalizeHotkey(hotkey)
+	if err != nil {
+		return defaultHotkey
+	}
+	return normalized
 }
 
 // The sizes the Windows shell actually holds artwork at (SHIL_SMALL, _LARGE,
@@ -121,6 +237,7 @@ func loadConfig() (Config, error) {
 		IconResolution: recommendedIconResolution(IconSizeMedium),
 		AlwaysOnTop:    true,
 		Transparent:    true,
+		Hotkey:         defaultHotkey,
 	}
 
 	path, err := configPath()
@@ -151,6 +268,7 @@ func loadConfig() (Config, error) {
 	}
 	cfg.IconSize = validIconSize(stored.IconSize)
 	cfg.IconResolution = validIconResolution(stored.IconResolution)
+	cfg.Hotkey = validHotkey(stored.Hotkey)
 	if stored.AlwaysOnTop != nil {
 		cfg.AlwaysOnTop = *stored.AlwaysOnTop
 	}

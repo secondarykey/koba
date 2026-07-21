@@ -89,11 +89,12 @@ headless HTTP server (no native GUI).
   so "copy full path" in Files then paste onto an editor opens that file; on Files it
   completes a cut. Suppressed while a rename/modal is up.
 - **Settings.** The tray's **Settings...** opens a *second window* — framed and opaque,
-  unlike the launcher — split into two panes: **Display** (icon size, icon resolution,
-  always-on-top, transparency) and **Directory** (the working directory). It
+  unlike the launcher — split into three panes: **Display** (icon size, icon resolution,
+  always-on-top, transparency), **Hotkey** (the global show/hide combination) and
+  **Directory** (the working directory). It
   shares the frontend bundle and is selected by the `?window=settings` query. **One
-  Save applies the whole window, both panes**, since a Save that committed only the
-  visible pane would quietly drop the edits on the other; the pane you are not looking
+  Save applies the whole window, every pane**, since a Save that committed only the
+  visible pane would quietly drop the edits on the others; the pane you are not looking
   at grows a dot when it holds unsaved edits, so they are never invisible. Changing the working directory creates the new
   directory's `Apps/`/`Files/`; **nothing is copied out of the
   old directory**, since the point is to aim koba at a directory the user keeps, not to
@@ -140,7 +141,24 @@ headless HTTP server (no native GUI).
   **stale** binary. The giveaways are the orphan's `another koba was launched...` line
   in the dev console and the window appearing on its own. Recovery is
   `taskkill /IM koba.exe /F`, then restart `wails3 dev`.
-- **Tray + hotkey + window.** Starts hidden in the system tray; `Ctrl+Alt+K` toggles
+- **Hotkey.** The **one** global shortcut koba owns — everything else it listens for
+  only works while its window is up. `Ctrl+Alt+K` by default, changed in Settings by
+  pressing the combination into a recording field. The field reads
+  `KeyboardEvent.code`, not `.key`: the key a modifier combination *produces* is not
+  the key that was pressed (Alt+K reports a dead key or a symbol depending on the
+  layout), while the code names the physical key, which is what the OS binds.
+  **Ctrl or Alt is required** — a global shortcut fires while the user is typing
+  somewhere else, so a bare key, or one held only with Shift, would take that key away
+  from every other application. The Windows key is not offered at all: the shell
+  reserves most of it, and Wails spells it `Super`, which is not what is printed on the
+  key. `normalizeHotkey` (in `config.go`) is the rule, and it writes one canonical
+  spelling so "did this change?" stays a string comparison. Rebinding **registers the
+  new combination before releasing the old one**, so a combination the OS refuses —
+  another app already owns it — leaves the working shortcut in place rather than none;
+  the error goes back to Settings, which is why `onHotkeyChanged` is the one handler
+  that returns one. The tray's **Show** item spells the current hotkey out, so it is
+  relabelled too.
+- **Tray + window.** Starts hidden in the system tray; the hotkey toggles
   show/hide globally; the ✕ button and window-close both hide to the tray (only the
   tray **Exit** quits). The window is **frameless**; transparency and always-on-top are
   both on by default and both switchable in Settings.
@@ -185,9 +203,12 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `Cancel()`s the destroy and hides instead — an `atomic.Bool` lets the tray's Exit
   (`app.Quit()`) bypass the hook. Hooks run before listeners and cancelling stops the
   internal destroy listener; this is the mechanism that makes hide-on-close work.
-  A **global hotkey** (`app.GlobalShortcut.Register("Ctrl+Alt+K", …)`) toggles the
+  A **global hotkey** (`app.GlobalShortcut.Register(koba.Hotkey(), …)`) toggles the
   window's visibility even when koba is not focused; registration failure (combo
-  already owned by another app) is logged, not fatal. Showing and hiding are
+  already owned by another app) is logged, not fatal — koba is still reachable from
+  the tray, and Settings can pick a free combination. `koba.onHotkeyChanged` does the
+  rebinding (register the new, then unregister the old) and relabels the tray's Show
+  item, which spells the hotkey out. Showing and hiding are
   **animated**: `showWindow` emits `koba:shown` after `Show()` so the frontend can
   play its entrance, and `hideWindow` emits `koba:hiderequest` *instead of* hiding —
   the frontend animates and then calls `Window.Hide()` itself. A `time.AfterFunc`
@@ -212,7 +233,7 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `List`, `ListDir`, `Open`,
   `IconSize`, `SetIconSize`, `IconResolution`, `SetIconResolution`, `IconResolutions`,
   `RecommendedIconResolution`, `AlwaysOnTop`, `SetAlwaysOnTop`, `Transparent`,
-  `SetTransparent`, plus the Explorer/launch operations `Rename`, `Move`, `CreateFolder`,
+  `SetTransparent`, `Hotkey`, `DefaultHotkey`, `SetHotkey`, plus the Explorer/launch operations `Rename`, `Move`, `CreateFolder`,
   `Delete`, `CopyToClipboard`, `CopyText`, `Properties`, `RunWith`, `AddShortcut`.
   `Move`, `Delete`
   and `CopyToClipboard` take **slices** (the Files grid is multi-select) and differ in
@@ -235,15 +256,18 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `s.root` directly outside that accessor is a bug. `SetRoot` also empties the icon
   cache, since none of the cached paths are on screen any more.
 - `config.go` — the persisted `Config` (working directory, icon size tier, icon
-  resolution, always-on-top, transparency), stored as
+  resolution, always-on-top, transparency, global hotkey), stored as
   JSON under `os.UserConfigDir()/koba/config.json`, plus the `iconTierCSSPixels` and
-  `iconResolutions` tables and `recommendedIconResolution`.
+  `iconResolutions` tables, `recommendedIconResolution`, and `normalizeHotkey` /
+  `validHotkey`.
   Loading is deliberately forgiving:
   a missing, unreadable, or malformed file yields the default root plus an error the
   caller logs, so a bad config can never stop the app from starting — the settings
   window is what writes a good one back. `defaultRoot` is `<home>/koba`, and
   `validIconSize` maps anything unrecognised (including the empty string in a config
-  written before the setting existed) to medium. Settings are written through the
+  written before the setting existed) to medium; `validHotkey` does the same for an
+  unbindable combination, so a hand-edited config can never leave the launcher without
+  a way to reach it. Settings are written through the
   service's `persist`, which always writes the **whole** config — a setter that built
   its own `Config` would silently drop the other setting.
 - Platform helpers are build-tagged: `fileops_windows.go` (Recycle-Bin delete via
@@ -280,11 +304,14 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   selects `Settings.tsx`, anything else the launcher; the value is also written to
   `document.documentElement.dataset.window` so `style.css` (one stylesheet, both
   windows) can undo the launcher's transparent base for the opaque settings window.
-- `frontend/src/Settings.tsx` — the settings window: the Display/Directory pane switch,
+- `frontend/src/Settings.tsx` — the settings window: the Display/Hotkey/Directory pane
+  switch,
   and every setting held as a draft beside the value the backend is actually using, so
   Save can stay disabled until something really differs and switching panes applies
-  nothing by itself. It opens at 560×620, which fits the taller (Display) pane without
-  scrolling — worth re-measuring when a setting is added.
+  nothing by itself. `hotkeyFromEvent` turns a keypress into koba's accelerator
+  spelling; an invalid combination (no Ctrl or Alt) is simply not dirty, so Save never
+  sends one the backend would reject. It opens at 560×620, which fits the taller
+  (Display) pane without scrolling — worth re-measuring when a setting is added.
 - `frontend/src/App.tsx` — the UI: an icon grid over a **bottom** `Apps`/`Files` tab
   bar (built as `navBar` and rendered last, after the content) that also carries the
   Files breadcrumbs and the window controls, plus the collapsible Apps category
