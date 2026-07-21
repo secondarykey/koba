@@ -73,7 +73,13 @@ headless HTTP server (no native GUI).
   tabs differ (Apps keeps its directories in the panel, Files in the grid). Both
   `.fab`s are overlays, so they take no room from the icons, and the Apps one
   slides left when the panel opens. The create-directory prompt is shared, carrying its
-  target directory and title.
+  target directory and title. Creating one **lands on it**: on Files the new folder
+  becomes the active (and selected) grid item, on Apps the new category is selected.
+  The path cannot be applied straight away — the listing that holds it only arrives
+  after the reload — so it is parked in `pendingFocus` and consumed by the effect that
+  runs on the new `entries`, which otherwise resets the active item to the first one.
+  That effect also skips its scroll-to-top when it has a `pendingFocus` to honour,
+  since the scroll-into-view effect is about to place the new folder instead.
   Shortcuts are **moved between categories by dragging** them onto a category in the
   panel; dragging over the closed pull-tab opens the panel mid-drag. A drop back into
   the item's own directory is a no-op rather than an error.

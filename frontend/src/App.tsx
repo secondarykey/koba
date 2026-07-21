@@ -67,6 +67,10 @@ function App() {
   // category — both are just a directory — so it carries its target and label.
   const [newFolder, setNewFolder] = useState<{ parent: string; title: string } | null>(null)
   const [newFolderName, setNewFolderName] = useState<string>('')
+  // Path a just-created folder wants the grid to land on. It cannot be applied
+  // directly: the listing that contains it only arrives after the reload, so
+  // the path is parked here and the effect that runs on the new list uses it.
+  const [pendingFocus, setPendingFocus] = useState<string>('')
   const [dragPaths, setDragPaths] = useState<string[]>([])     // internal drag source (move)
   const [cutPaths, setCutPaths] = useState<string[]>([])       // items cut with Ctrl+X, pending paste
   const [dropFolder, setDropFolder] = useState<string>('')     // folder highlighted as drop target
@@ -226,18 +230,24 @@ function App() {
   }
 
   // When the list changes, make the first item active and move keyboard focus
-  // to the grid so it can be driven entirely from the keyboard.
+  // to the grid so it can be driven entirely from the keyboard. A just-created
+  // folder takes that place instead — see pendingFocus.
   useEffect(() => {
-    setActiveIndex(0)
-    setAnchorIndex(0)
-    setSelected(new Set())
+    const found = pendingFocus ? entries.findIndex((e) => e.path === pendingFocus) : -1
+    const index = found >= 0 ? found : 0
+    setActiveIndex(index)
+    setAnchorIndex(index)
+    setSelected(new Set(found >= 0 && tab === 'Files' ? [pendingFocus] : []))
+    if (pendingFocus) setPendingFocus('')
     if (entries.length > 0 && !renamePath) {
       requestAnimationFrame(() => {
         // preventScroll: when the grid is taller than its container, focusing
         // it scrolls the container to fit the grid in, which lands just past
         // the top padding rather than at the very top.
         gridRef.current?.focus({ preventScroll: true })
-        gridRef.current?.parentElement?.scrollTo({ top: 0 })
+        // Only jump back to the top when nothing in particular is being
+        // focused; the scroll-into-view effect below places the new folder.
+        if (found < 0) gridRef.current?.parentElement?.scrollTo({ top: 0 })
       })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -347,7 +357,14 @@ function App() {
     setNewFolder(null)
     if (!target || !name) return
     KobaService.CreateFolder(target.parent, name)
-      .then(reload)
+      .then((created) => {
+        // Land on what was just made. On Files that is the grid's active item;
+        // on Apps the new directory is a category, so the equivalent is to
+        // select it — either way the next thing you do is put something in it.
+        if (tab === 'Apps') setSelectedCat(created)
+        else setPendingFocus(created)
+        reload()
+      })
       .catch((err) => setError(String(err)))
   }
 
