@@ -545,11 +545,15 @@ function App() {
           <div className="crumbs">
             {crumbs.map((c, i) => (
               <span key={c.path} className="crumb-wrap">
-                {i > 0 && <span className="crumb-sep">›</span>}
+                {/* The root crumb would just repeat the "Files" tab beside it, so
+                    it is drawn as the leading separator — still clickable, and
+                    still a drop target for moving an item back to the root. */}
+                {i > 1 && <span className="crumb-sep">›</span>}
                 <button
-                  className={`crumb ${dropFolder === c.path ? 'is-drop' : ''}`}
+                  className={`crumb ${i === 0 ? 'crumb-root' : ''} ${dropFolder === c.path ? 'is-drop' : ''}`}
                   onClick={() => setFilesPath(c.path)}
                   disabled={i === crumbs.length - 1}
+                  title={i === 0 ? c.name : undefined}
                   // Dropping an item on an ancestor crumb moves it up a level.
                   onDragOver={(e) => {
                     if (dragPath && i < crumbs.length - 1) {
@@ -566,7 +570,7 @@ function App() {
                     }
                   }}
                 >
-                  {c.name}
+                  {i === 0 ? '›' : c.name}
                 </button>
               </span>
             ))}

@@ -281,6 +281,12 @@ body {
   cursor: default;
 }
 
+/* The root crumb renders as the leading separator (see App.tsx). */
+.crumb-root {
+  padding: 3px 2px;
+  color: var(--muted);
+}
+
 /* --- Content --- */
 .content {
   flex: 1;
