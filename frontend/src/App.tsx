@@ -567,6 +567,14 @@ function App() {
   // keeps the launcher from reading like an ordinary titled window.
   const navBar = (
     <nav className="tabs" role="tablist">
+        {/* Refresh sits apart on the left: rarely needed, and it keeps the
+            frequently-used controls grouped on the right. */}
+        <button className="winbtn refresh" onClick={refresh} aria-label="refresh" title="Refresh">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" />
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+          </svg>
+        </button>
         {TABS.map((t) => (
           <button
             key={t}
@@ -646,12 +654,6 @@ function App() {
             </button>
           </>
         )}
-        <button className="winbtn refresh" onClick={refresh} aria-label="refresh" title="Refresh">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <polyline points="23 4 23 10 17 10" /><polyline points="1 20 1 14 7 14" />
-            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-          </svg>
-        </button>
         <button className="winbtn hidebtn" onClick={hideWithEffect} aria-label="hide" title="Hide to tray">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <line x1="6" y1="6" x2="18" y2="18" /><line x1="6" y1="18" x2="18" y2="6" />
