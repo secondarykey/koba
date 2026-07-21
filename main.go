@@ -78,7 +78,7 @@ func main() {
 		// Short and wide: tall enough for about three rows of icons, so the
 		// launcher stays a strip over the desktop rather than a full window.
 		Width:  1000,
-		Height: 426,
+		Height: 442,
 		Mac: application.MacWindow{
 			InvisibleTitleBarHeight: 50,
 			Backdrop:                application.MacBackdropTransparent,

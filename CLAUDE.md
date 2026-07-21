@@ -101,7 +101,7 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   responds, so the hotkey can't get stuck. The close hook uses the same path. The window is **frameless**
   (`Frameless: true`), **transparent** (`BackgroundType: BackgroundTypeTransparent` +
   clear `BackgroundColour`), and **always-on-top** (`AlwaysOnTop: true`), and opens as a
-  short wide strip (1000×426 — roughly three rows of icons); the **bottom** tab bar acts
+  short wide strip (1000×442 — roughly three rows of icons); the **bottom** tab bar acts
   as the drag region and the frontend provides a ✕ (hide-to-tray) control — see the
   frontend notes. `EnableFileDrop: true` plus an `OnWindowEvent(WindowFilesDropped, …)`
   handler implements drag-and-drop registration: it reads the current tab / Files dir
