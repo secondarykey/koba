@@ -185,6 +185,31 @@ body {
   --wails-draggable: no-drag;
 }
 
+/* --- Dragging from empty space ---
+   The whole content area drags the window, so the launcher can be moved by
+   grabbing anywhere that is not an actual control. --wails-draggable is
+   inherited through the computed style, hence the explicit no-drag list below
+   for everything interactive. */
+.content,
+.grid-wrap,
+.grid,
+.empty {
+  --wails-draggable: drag;
+}
+
+.item,
+.cat,
+.catlist,
+.crumbs,
+.crumb,
+.ctxmenu,
+.modal-backdrop,
+.modal,
+.drop-error,
+.item-rename {
+  --wails-draggable: no-drag;
+}
+
 .tab {
   padding: 8px 16px;
   font-size: 13px;

@@ -142,8 +142,11 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   carries `data-file-drop-target` + `data-koba-tab` / `data-koba-files-dir` so Go knows
   where a drop landed. Each `Entry.icon` is a PNG data URL rendered directly in an
   `<img>`, with an emoji fallback when extraction failed. `frontend/public/style.css`
-  holds all styling (translucent frosted panel over the transparent window;
-  `--wails-draggable` marks the drag region).
+  holds all styling (translucent frosted panel over the transparent window).
+  `--wails-draggable` marks the drag region: the bottom bar **and** the content
+  area's empty space drag the window, with an explicit `no-drag` list for
+  everything interactive (items, categories, breadcrumbs, menus, modals) since
+  the property is inherited through the computed style.
 - `frontend/bindings/` — **generated code, do not edit by hand.** Regenerated from the
   Go services by `wails3 generate bindings`.
 - `data-wml-*` attributes (e.g. `data-wml-openURL`) are Wails Markup Language handlers;
