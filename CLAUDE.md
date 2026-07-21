@@ -7,18 +7,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 `koba` is a [Wails v3](https://v3.wails.io/) (alpha) desktop **launcher** (Windows-first):
 a Go backend that hosts a webview rendering a React + TypeScript frontend (built with
 Vite). It lists items under a fixed working directory (`<home>/Documents/Koba`) split
-into two categories — `Programs/` (shortcuts that get executed) and `Files/` (files
+into two categories — `Apps/` (shortcuts that get executed) and `Files/` (files
 opened in their default app, Explorer-style) — showing each item's real Windows icon.
 Go "services" are exposed to the frontend as strongly-typed async JS/TS functions via
 generated bindings. The same Go binary can also be built in **server mode** as a
 headless HTTP server (no native GUI).
 
 ### Current behaviour (launcher UX)
-- **Two tabs.** `Programs` shows a shortcut grid; `Files` is an Explorer-style browser.
+- **Two tabs.** `Apps` shows a shortcut grid; `Files` is an Explorer-style browser.
   There is **no refresh button**: the list reloads every time the window is revealed
   (`reveal()`) and whenever a tab is clicked, including the already-active one — a
   plain `setTab` to the same value would otherwise change no state and not reload.
-- **Programs categories.** Sub-directories directly under `Programs/` are treated as
+- **Apps categories.** Sub-directories directly under `Apps/` are treated as
   selectable **categories** shown in a right-side panel. The panel is collapsible and
   **collapsed by default**, opened by a **◀ pull-tab centred on the right edge**
   (`.cat-handle`); it slides open (width/opacity keyframes) with the tab riding along. A category's grid shows only the
@@ -26,7 +26,7 @@ headless HTTP server (no native GUI).
 - **Files navigation.** Double-clicking a sub-directory descends into it; a breadcrumb
   trail navigates back up. Files open in their default app.
 - **Activation.** Double-click **or** keyboard `Enter` opens/launches. Launching a
-  **Program hides the window to the tray** afterwards (get out of the way); opening a
+  **app hides the window to the tray** afterwards (get out of the way); opening a
   **File keeps the window up**. The launch plays a short (~380 ms) confirmation effect
   first — the item pops with an expanding accent ring while the panel recedes — so the
   window disappearing reads as a launch. `launchAndHide` in `App.tsx` owns the timing
@@ -34,13 +34,13 @@ headless HTTP server (no native GUI).
 - **Keyboard grid.** The grid is fully keyboard-driven: arrows move the active item,
   `Enter` runs it, `Home`/`End` jump to ends; on each list change the first item becomes
   active and the grid takes focus. **`Ctrl`+arrows are window-level** instead: `Ctrl+←/→`
-  switch tab, `Ctrl+↑/↓` cycle Programs categories. Both live in one `window` keydown
+  switch tab, `Ctrl+↑/↓` cycle Apps categories. Both live in one `window` keydown
   listener (`navRef` keeps it free of stale state); the grid handler ignores any arrow
   pressed with a modifier so the two never both act.
 - **Drag & drop registration.** Dropping files onto the window registers them: `.lnk` →
-  `Programs/`, others → `Files/` (or the currently-open Files sub-dir). Duplicates error.
-  Dropping files **onto a specific Program item** instead runs that program with the
-  dropped files as arguments (then hides), via a per-item `data-koba-program` drop target.
+  `Apps/`, others → `Files/` (or the currently-open Files sub-dir). Duplicates error.
+  Dropping files **onto a specific App item** instead runs that app with the
+  dropped files as arguments (then hides), via a per-item `data-koba-app` drop target.
 - **Files Explorer operations.** Right-clicking an **item** opens a context menu (Rename /
   Copy / Copy full path / Delete / Properties — creating a folder belongs to the `+`, not
   to a menu hanging off a file); `F2` renames the active item inline,
@@ -50,21 +50,21 @@ headless HTTP server (no native GUI).
   a folder in the grid or onto an ancestor breadcrumb, or — for destinations a drag
   cannot reach, since only the current folder's children and its ancestors are on screen
   — by **`Ctrl+X` … navigate … `Ctrl+V`** (`Escape` cancels; the cut item is dimmed).
-- **Programs operations.** Categories can be switched from the keyboard (`Ctrl+↑` / `Ctrl+↓`,
+- **Apps operations.** Categories can be switched from the keyboard (`Ctrl+↑` / `Ctrl+↓`,
   which also opens the panel). **Rule for the `+` buttons: a `+` adds to the surface it
   sits on.** The `+` floating over the grid's bottom-right corner (`.fab`) adds what
-  that grid holds — on Programs a shortcut (native `.exe` picker → `.lnk` in the
+  that grid holds — on Apps a shortcut (native `.exe` picker → `.lnk` in the
   selected category), on Files a folder; the category panel has its own `+` in its
   header that adds a **category**. This keeps one visual language even though the two
-  tabs differ (Programs keeps its directories in the panel, Files in the grid). Both
-  `.fab`s are overlays, so they take no room from the icons, and the Programs one
+  tabs differ (Apps keeps its directories in the panel, Files in the grid). Both
+  `.fab`s are overlays, so they take no room from the icons, and the Apps one
   slides left when the panel opens. The create-directory prompt is shared, carrying its
   target directory and title.
   Shortcuts are **moved between categories by dragging** them onto a category in the
   panel; dragging over the closed pull-tab opens the panel mid-drag. A drop back into
   the item's own directory is a no-op rather than an error.
-  **`Ctrl+V` is scoped to the tab** (one window-level `paste` listener): on Programs it
-  runs the active program with the clipboard text as its first argument (→ `RunWith`),
+  **`Ctrl+V` is scoped to the tab** (one window-level `paste` listener): on Apps it
+  runs the active app with the clipboard text as its first argument (→ `RunWith`),
   so "copy full path" in Files then paste onto an editor opens that file; on Files it
   completes a cut. Suppressed while a rename/modal is up.
 - **Tray + hotkey + window.** Starts hidden in the system tray; `Ctrl+Alt+K` toggles
@@ -100,7 +100,7 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
 
 ### Backend (Go, flat `package main`)
 - `main.go` — entry point. Resolves the fixed working dir, constructs the
-  `KobaService`, ensures the `Programs/`/`Files/` dirs exist, warms the icon cache in a
+  `KobaService`, ensures the `Apps/`/`Files/` dirs exist, warms the icon cache in a
   goroutine, then registers the service via `application.New(...)`. Runs as a **tray
   app**: the window starts `Hidden`, a system tray (icon embedded from
   `build/appicon.png`) offers **Show**/**Exit** and left-click toggles the window
@@ -129,23 +129,36 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   from the drop target's `data-*` attributes (`DropTargetDetails().Attributes`), calls
   `koba.registerDropped` per file, and emits `koba:dropresult` back to the UI.
 - `kobaservice.go` — the `KobaService` launcher, cross-platform. Exported methods
-  become the frontend API: `Root`, `CategoryRoot`, `List`, `ListDir`, `Open`, plus the
-  Explorer/launch operations `Rename`, `Move`, `CreateFolder`, `Delete`,
-  `CopyToClipboard`, `CopyText`, `RunWith`, `AddShortcut`. Everything else (icon cache,
-  `warm`, `validatePath`, `registerDropped`, `dropDestination`, `displayName`, the
+  become the frontend API: `Root`, `CategoryRoot`, `List`, `ListDir`, `Open`,
+  `SetIconSize`, plus the Explorer/launch operations `Rename`, `Move`, `CreateFolder`,
+  `Delete`, `CopyToClipboard`, `CopyText`, `RunWith`, `AddShortcut`. Everything else
+  (icon cache, `warm`, `validatePath`, `registerDropped`, `dropDestination`,
+  `migrateLegacyApps`, `displayName`, the
   `validName`/`uniquePath`/`pathsEqual`/`isSubPath` helpers) is unexported so it is
   **not** bound to JS. Every path argument is confined to the working dir by
   `validatePath` (the arguments to `RunWith` are the exception — dropped files are
   external). `AddShortcut` uses an injected `pickExe` callback (set in `main.go`) so the
   service stays free of the GUI toolkit. Drop routing lives in `dropDestination`.
+  `Apps/` used to be called `Programs/`; `ensureDirs` runs `migrateLegacyApps`, which
+  renames the old directory when the new one is not there yet (never merging two
+  trees), so an upgrade keeps the shortcuts and categories already registered.
 - Platform helpers are build-tagged: `fileops_windows.go` (Recycle-Bin delete via
   `SHFileOperationW`, clipboard + shortcut helpers via a hidden PowerShell one-liner),
   `shortcut_windows.go` (`.lnk` creation through `WScript.Shell`), `shell_windows.go`
   (`ShellExecuteW`, incl. `runWith` for launch-with-arguments), each with a `*_other.go`
   fallback so the project still compiles off Windows.
 - `icon_windows.go` / `shell_windows.go` — Windows implementations (build tag
-  `//go:build windows`). Icons come from `SHGetFileInfoW` → `GetDIBits`, rasterised to
-  a PNG **data URL**; launching/opening uses `ShellExecuteW` with the `open` verb
+  `//go:build windows`). Icons are rasterised to a PNG **data URL**, at the size the
+  service's `iconSize` asks for (device pixels; part of the icon cache key). On its own
+  `SHGetFileInfoW` only reaches `SHIL_LARGE` (32×32), so it is used just for the icon
+  *index* (`SHGFI_SYSICONINDEX`) and the artwork comes from `SHGetImageList` →
+  `IImageList::GetIcon` at the smallest tier that still fills the request, up to
+  `SHIL_JUMBO` (256×256); the old `SHGFI_ICON` path remains as a fallback. `SHIL_JUMBO`
+  always returns a 256×256 canvas, so artwork that is actually smaller sits in the
+  top-left corner — `trimIcon` crops back to a standard size anchored there before
+  `scaleRGBA` (a box filter, downscale only) resizes. `iconForFile` locks the OS thread
+  and initialises COM, since `warm` calls it off the main goroutine.
+  Launching/opening uses `ShellExecuteW` with the `open` verb
   (resolves `.lnk` targets and default file handlers). `icon_stub`/`shell_other.go`
   (`//go:build !windows`) keep the project compiling elsewhere (icons empty, `open`/
   `xdg-open` fallback).
@@ -154,9 +167,9 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   handles this).
 
 ### Frontend (React + TS + Vite)
-- `frontend/src/App.tsx` — the UI: an icon grid over a **bottom** `Programs`/`Files` tab
+- `frontend/src/App.tsx` — the UI: an icon grid over a **bottom** `Apps`/`Files` tab
   bar (built as `navBar` and rendered last, after the content) that also carries the
-  Files breadcrumbs and the window controls, plus the collapsible Programs category
+  Files breadcrumbs and the window controls, plus the collapsible Apps category
   panel, keyboard grid navigation, and drop-error banner. Calls Go via `KobaService.ListDir(...)` /
   `KobaService.CategoryRoot(...)` / `KobaService.Open(...)` (all return Promises) and
   listens for the `koba:dropresult` event to refresh after a drop. The root element

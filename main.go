@@ -53,7 +53,7 @@ func main() {
 	// 'Services' exposes the launcher's exported methods to the frontend.
 	app := application.New(application.Options{
 		Name:        "koba",
-		Description: "A launcher for programs and files",
+		Description: "A launcher for apps and files",
 		Services: []application.Service{
 			application.NewService(koba),
 		},
@@ -91,14 +91,14 @@ func main() {
 		URL:              "/",
 	})
 
-	// pickExe drives the native "choose a program" dialog for AddShortcut. It
+	// pickExe drives the native "choose an app" dialog for AddShortcut. It
 	// runs on the main thread (the dialog dispatches internally), so it is safe
 	// to call from a service goroutine.
 	koba.pickExe = func() (string, error) {
 		return app.Dialog.OpenFile().
-			SetTitle("Select a program").
+			SetTitle("Select an app").
 			CanChooseFiles(true).
-			AddFilter("Programs", "*.exe;*.bat;*.cmd;*.com;*.lnk").
+			AddFilter("Apps", "*.exe;*.bat;*.cmd;*.com;*.lnk").
 			AttachToWindow(win).
 			PromptForSingleSelection()
 	}
@@ -157,25 +157,25 @@ func main() {
 	})
 
 	// Drag & drop: register files dropped onto the window. Routing (.lnk ->
-	// Programs, others -> Files/current folder) is decided in the service; the
+	// Apps, others -> Files/current folder) is decided in the service; the
 	// frontend reports the current tab and Files directory via the drop
 	// target's data-* attributes. The result is emitted back so the UI can
 	// refresh and surface duplicate errors.
 	win.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
 		ctx := e.Context()
-		var tab, filesDir, program string
+		var tab, filesDir, appPath string
 		if d := ctx.DropTargetDetails(); d != nil {
 			tab = d.Attributes["data-koba-tab"]
 			filesDir = d.Attributes["data-koba-files-dir"]
-			program = d.Attributes["data-koba-program"] // set when dropped onto a Program item
+			appPath = d.Attributes["data-koba-app"] // set when dropped onto an App item
 		}
 		files := ctx.DroppedFiles()
 
-		// Dropped onto a specific Program: run it with the files as arguments
-		// (rather than registering them), then hide like any Program launch.
-		if program != "" {
-			result := map[string]any{"ranProgram": filepath.Base(program)}
-			if err := koba.RunWith(program, files); err != nil {
+		// Dropped onto a specific app: run it with the files as arguments
+		// (rather than registering them), then hide like any app launch.
+		if appPath != "" {
+			result := map[string]any{"ranApp": filepath.Base(appPath)}
+			if err := koba.RunWith(appPath, files); err != nil {
 				result["errors"] = []string{err.Error()}
 			} else {
 				win.Hide()

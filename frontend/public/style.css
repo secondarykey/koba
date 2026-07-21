@@ -299,7 +299,7 @@ body {
 /* --- Pane layouts ---
    Both panes keep their own padding/scrolling in .grid-wrap so the overlay
    controls (pull-tab, +) can anchor to a box that does not scroll. */
-.programs-layout,
+.apps-layout,
 .files-layout {
   position: relative;
   display: flex;
@@ -804,7 +804,7 @@ body {
 }
 
 /* --- Launch effect ---
-   Launching a Program hides the window, which on its own gives no sign that
+   Launching an app hides the window, which on its own gives no sign that
    anything happened. Instead the item flashes and pops, an accent ring
    expands out of it, and the whole panel recedes just before it disappears —
    so the launch reads as deliberate rather than as the window vanishing. */

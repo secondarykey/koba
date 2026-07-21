@@ -3,7 +3,7 @@ import { Window, Events } from '@wailsio/runtime'
 import { KobaService } from '../bindings/changeme'
 import type { Entry } from '../bindings/changeme'
 
-type DropResult = { added?: string[]; errors?: string[]; ranProgram?: string }
+type DropResult = { added?: string[]; errors?: string[]; ranApp?: string }
 
 // Number of items in the grid's first row = its current column count. Used so
 // Up/Down move by a whole row regardless of the responsive column count.
@@ -19,8 +19,8 @@ function columnCount(grid: HTMLElement): number {
   return Math.max(1, cols)
 }
 
-type Tab = 'Programs' | 'Files'
-const TABS: Tab[] = ['Programs', 'Files']
+type Tab = 'Apps' | 'Files'
+const TABS: Tab[] = ['Apps', 'Files']
 
 // Window transition durations; must match the window-in/window-out keyframes in
 // style.css. The exit stays well under the backend's own hide fallback (500ms).
@@ -36,15 +36,15 @@ function splitSegments(path: string): string[] {
 }
 
 function App() {
-  const [tab, setTab] = useState<Tab>('Programs')
+  const [tab, setTab] = useState<Tab>('Apps')
 
   // Files: Explorer-style navigation.
   const [filesRoot, setFilesRoot] = useState<string>('')
   const [filesPath, setFilesPath] = useState<string>('')
 
-  // Programs: sub-directories act as selectable categories (right-side list).
-  const [programsRoot, setProgramsRoot] = useState<string>('')
-  const [programCats, setProgramCats] = useState<Entry[]>([]) // sub-directories
+  // Apps: sub-directories act as selectable categories (right-side list).
+  const [appsRoot, setAppsRoot] = useState<string>('')
+  const [appCats, setAppCats] = useState<Entry[]>([]) // sub-directories
   const [selectedCat, setSelectedCat] = useState<string>('')  // selected category path
   const [catsOpen, setCatsOpen] = useState<boolean>(false)    // category panel collapsed by default
 
@@ -59,7 +59,7 @@ function App() {
   const [renamePath, setRenamePath] = useState<string>('')     // item being renamed (inline)
   const [renameValue, setRenameValue] = useState<string>('')
   const [confirmDel, setConfirmDel] = useState<Entry | null>(null) // delete confirmation target
-  // New-folder prompt. The same dialog creates a Files folder and a Programs
+  // New-folder prompt. The same dialog creates a Files folder and an Apps
   // category — both are just a directory — so it carries its target and label.
   const [newFolder, setNewFolder] = useState<{ parent: string; title: string } | null>(null)
   const [newFolderName, setNewFolderName] = useState<string>('')
@@ -86,23 +86,23 @@ function App() {
     KobaService.CategoryRoot('Files')
       .then((p) => { setFilesRoot(p); setFilesPath(p) })
       .catch((err) => setError(String(err)))
-    KobaService.CategoryRoot('Programs')
-      .then((p) => { setProgramsRoot(p); setSelectedCat(p) })
+    KobaService.CategoryRoot('Apps')
+      .then((p) => { setAppsRoot(p); setSelectedCat(p) })
       .catch((err) => setError(String(err)))
   }, [])
 
-  // The Programs categories are the sub-directories directly under Programs/.
-  const loadProgramCats = useCallback(async () => {
-    if (!programsRoot) return
+  // The Apps categories are the sub-directories directly under Apps/.
+  const loadAppCats = useCallback(async () => {
+    if (!appsRoot) return
     try {
-      const list = await KobaService.ListDir(programsRoot)
-      setProgramCats((list ?? []).filter((e) => e.isDir))
+      const list = await KobaService.ListDir(appsRoot)
+      setAppCats((list ?? []).filter((e) => e.isDir))
     } catch (err) {
       setError(String(err))
     }
-  }, [programsRoot])
+  }, [appsRoot])
 
-  useEffect(() => { loadProgramCats() }, [loadProgramCats])
+  useEffect(() => { loadAppCats() }, [loadAppCats])
 
   // Load the main grid for the active tab.
   const load = useCallback(async () => {
@@ -130,7 +130,7 @@ function App() {
 
   useEffect(() => { load() }, [load])
 
-  const reload = useCallback(() => { load(); loadProgramCats() }, [load, loadProgramCats])
+  const reload = useCallback(() => { load(); loadAppCats() }, [load, loadAppCats])
 
   // Files registered/executed via drag & drop are handled in Go; it emits the
   // result so we can refresh the lists and surface any errors (e.g. duplicates).
@@ -149,7 +149,7 @@ function App() {
 
   const selectTab = (t: Tab) => {
     if (t === 'Files') setFilesPath(filesRoot)
-    if (t === 'Programs') setSelectedCat(programsRoot)
+    if (t === 'Apps') setSelectedCat(appsRoot)
     setDropError('')
     setTab(t)
     // Switching tab reloads through the effect, but re-clicking the tab you are
@@ -184,14 +184,14 @@ function App() {
   }
 
   // Double-click / Enter: navigate into a Files sub-directory, otherwise open
-  // the item. Launching a Program hides the window to the tray afterwards (get
+  // the item. Launching an app hides the window to the tray afterwards (get
   // out of the way, launcher-style); opening a File keeps the window up.
   const activate = (entry: Entry) => {
     if (tab === 'Files' && entry.isDir) {
       setFilesPath(entry.path)
       return
     }
-    if (tab === 'Programs') {
+    if (tab === 'Apps') {
       launchAndHide(entry.path, () => KobaService.Open(entry.path))
       return
     }
@@ -380,15 +380,15 @@ function App() {
   ]
   const inSubdir = tab === 'Files' && crumbs.length > 1
 
-  // Programs category list = the root plus its sub-directories.
-  const programsRootName = programsRoot ? (splitSegments(programsRoot).pop() ?? 'Programs') : 'Programs'
+  // Apps category list = the root plus its sub-directories.
+  const appsRootName = appsRoot ? (splitSegments(appsRoot).pop() ?? 'Apps') : 'Apps'
   const catItems: CatItem[] = [
-    { name: programsRootName, path: programsRoot },
-    ...programCats.map((d) => ({ name: d.name, path: d.path })),
+    { name: appsRootName, path: appsRoot },
+    ...appCats.map((d) => ({ name: d.name, path: d.path })),
   ]
 
   // Window-level keyboard shortcuts: Ctrl+Left/Right switch tab, and (on
-  // Programs) Ctrl+Up/Down cycle categories, opening the panel. A ref keeps the
+  // Apps) Ctrl+Up/Down cycle categories, opening the panel. A ref keeps the
   // listener free of stale state.
   const navRef = useRef({ tab, catItems, selectedCat, selectTab })
   navRef.current = { tab, catItems, selectedCat, selectTab }
@@ -397,7 +397,7 @@ function App() {
       const st = navRef.current
       if (!e.ctrlKey) return
 
-      // Ctrl+Left / Ctrl+Right: move between the Programs and Files tabs.
+      // Ctrl+Left / Ctrl+Right: move between the Apps and Files tabs.
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault()
         const delta = e.key === 'ArrowRight' ? 1 : -1
@@ -406,8 +406,8 @@ function App() {
         return
       }
 
-      // Ctrl+Up / Ctrl+Down: cycle the Programs categories.
-      if (st.tab !== 'Programs') return
+      // Ctrl+Up / Ctrl+Down: cycle the Apps categories.
+      if (st.tab !== 'Apps') return
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
       if (st.catItems.length === 0) return
       e.preventDefault()
@@ -421,8 +421,8 @@ function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  // Ctrl+V, scoped to the tab it happens on: on Programs it runs the active
-  // program with the clipboard text as its first argument (e.g. "copy full
+  // Ctrl+V, scoped to the tab it happens on: on Apps it runs the active
+  // app with the clipboard text as its first argument (e.g. "copy full
   // path" in Files, then paste onto an editor shortcut); on Files it completes
   // a cut. Ignored while a rename/modal has focus, so those keep normal paste.
   const pasteRef = useRef({ tab, entries, activeIndex, busy: false, launch: launchAndHide, hasCut: false, paste: () => {} })
@@ -445,12 +445,12 @@ function App() {
         st.paste()
         return
       }
-      const program = st.entries[st.activeIndex]
-      if (!program) return
+      const activeApp = st.entries[st.activeIndex]
+      if (!activeApp) return
       const text = e.clipboardData?.getData('text')?.trim()
       if (!text) return
       e.preventDefault()
-      st.launch(program.path, () => KobaService.RunWith(program.path, [text]))
+      st.launch(activeApp.path, () => KobaService.RunWith(activeApp.path, [text]))
     }
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
@@ -532,9 +532,9 @@ function App() {
         ? <p>This folder is empty.</p>
         : <p className="hint">Drop files into the <b>Files</b> folder.</p>
     }
-    return selectedCat === programsRoot
-      ? <p className="hint">Drop shortcuts (.lnk) into the <b>Programs</b> folder.</p>
-      : <p>No programs in this category.</p>
+    return selectedCat === appsRoot
+      ? <p className="hint">Drop shortcuts (.lnk) into the <b>Apps</b> folder.</p>
+      : <p>No apps in this category.</p>
   }
 
   const gridRegion = (
@@ -547,7 +547,7 @@ function App() {
       {!error && !loading && entries.length > 0 && (
         <ul className="grid" tabIndex={0} ref={gridRef} onKeyDown={onGridKeyDown} aria-label="items">
           {entries.map((entry, i) => {
-            const isProgram = tab === 'Programs' && !entry.isDir
+            const isApp = tab === 'Apps' && !entry.isDir
             const isFolder = tab === 'Files' && entry.isDir
             const renaming = renamePath === entry.path
             return (
@@ -561,7 +561,7 @@ function App() {
                   onContextMenu={(e) => openItemMenu(e, entry, i)}
                   title={entry.path}
                   // Internal drag to move: onto a folder in Files, onto a
-                  // category in Programs.
+                  // category in Apps.
                   draggable={!renaming}
                   onDragStart={(e) => {
                     setDragPath(entry.path)
@@ -583,8 +583,8 @@ function App() {
                       doMove(dragPath, entry.path)
                     }
                   }}
-                  // Native OS-file drop onto a Program runs it with the files as args.
-                  {...(isProgram ? { 'data-file-drop-target': true, 'data-koba-program': entry.path } : {})}
+                  // Native OS-file drop onto an app runs it with the files as args.
+                  {...(isApp ? { 'data-file-drop-target': true, 'data-koba-app': entry.path } : {})}
                 >
                   <span className="item-icon">
                     {entry.icon
@@ -694,8 +694,8 @@ function App() {
         </div>
       )}
 
-      {tab === 'Programs' ? (
-        <main className="content programs-layout">
+      {tab === 'Apps' ? (
+        <main className="content apps-layout">
           <div className="grid-wrap">{gridRegion}</div>
           {/* Add a shortcut: floats over the bottom-right of the grid, so it is
               where new items land without taking any room from the icons. */}
@@ -734,7 +734,7 @@ function App() {
                 {/* The panel's own + adds to the panel: a new category. */}
                 <button
                   className="catlist-add"
-                  onClick={() => promptNewFolder(programsRoot, 'New category')}
+                  onClick={() => promptNewFolder(appsRoot, 'New category')}
                   aria-label="add category"
                   title="New category"
                 >
@@ -779,7 +779,7 @@ function App() {
       ) : (
         <main className="content files-layout">
           <div className="grid-wrap">{gridRegion}</div>
-          {/* Same corner, same rule as Programs: adds what this grid holds —
+          {/* Same corner, same rule as Apps: adds what this grid holds —
               here a folder (files themselves arrive by drag & drop). */}
           <button
             className="fab"

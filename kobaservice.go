@@ -11,16 +11,19 @@ import (
 )
 
 // The two fixed sub-directories of the working directory. Prototype behaviour
-// (see README): Programs holds shortcuts that are executed, Files holds files
+// (see README): Apps holds shortcuts that are executed, Files holds files
 // that are opened the same way Explorer would open them.
 const (
-	categoryPrograms = "Programs"
-	categoryFiles    = "Files"
+	categoryApps  = "Apps"
+	categoryFiles = "Files"
+
+	// legacyCategoryApps is what Apps/ used to be called; see ensureDirs.
+	legacyCategoryApps = "Programs"
 )
 
 // Entry is a single launchable/openable item shown in the UI.
 type Entry struct {
-	Name  string `json:"name"`  // Display name (for Programs the trailing .lnk is stripped).
+	Name  string `json:"name"`  // Display name (for Apps the trailing .lnk is stripped).
 	Path  string `json:"path"`  // Absolute path used to open/launch the item.
 	Icon  string `json:"icon"`  // Associated icon as a PNG data URL; empty if extraction failed.
 	IsDir bool   `json:"isDir"` // Whether the entry is a directory.
@@ -68,11 +71,18 @@ func (s *KobaService) SetIconSize(size int) {
 	s.mu.Unlock()
 }
 
-// ensureDirs creates the working directory and its Programs/Files children.
+// ensureDirs creates the working directory and its Apps/Files children,
+// carrying over an existing Programs/ from before the category was renamed.
 func (s *KobaService) ensureDirs() error {
+	if err := os.MkdirAll(s.root, 0o755); err != nil {
+		return fmt.Errorf("create %s: %w", s.root, err)
+	}
+	if err := s.migrateLegacyApps(); err != nil {
+		return err
+	}
+
 	dirs := []string{
-		s.root,
-		filepath.Join(s.root, categoryPrograms),
+		filepath.Join(s.root, categoryApps),
 		filepath.Join(s.root, categoryFiles),
 	}
 	for _, dir := range dirs {
@@ -83,10 +93,31 @@ func (s *KobaService) ensureDirs() error {
 	return nil
 }
 
+// migrateLegacyApps renames a pre-existing Programs/ to Apps/, so upgrading
+// keeps the shortcuts and categories the user already registered. It only acts
+// when Apps/ is not there yet: once both exist the old directory is somebody
+// else's, and silently merging two trees is worse than leaving one behind.
+func (s *KobaService) migrateLegacyApps() error {
+	legacy := filepath.Join(s.root, legacyCategoryApps)
+	if _, err := os.Stat(legacy); err != nil {
+		return nil // nothing to carry over
+	}
+	current := filepath.Join(s.root, categoryApps)
+	if _, err := os.Stat(current); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if err := os.Rename(legacy, current); err != nil {
+		return fmt.Errorf("rename %s to %s: %w", legacy, current, err)
+	}
+	return nil
+}
+
 // warm pre-caches the icons for both categories so the first render is instant.
 // Unexported so it is not exposed as a frontend binding.
 func (s *KobaService) warm() {
-	for _, category := range []string{categoryPrograms, categoryFiles} {
+	for _, category := range []string{categoryApps, categoryFiles} {
 		_, _ = s.List(category)
 	}
 }
@@ -102,7 +133,7 @@ func (s *KobaService) CategoryRoot(category string) (string, error) {
 	return s.categoryDir(category)
 }
 
-// List returns the entries in the given category ("Programs" or "Files"),
+// List returns the entries in the given category ("Apps" or "Files"),
 // directories first and then alphabetically.
 func (s *KobaService) List(category string) ([]Entry, error) {
 	dir, err := s.categoryDir(category)
@@ -154,7 +185,7 @@ func (s *KobaService) listDir(dir string) ([]Entry, error) {
 
 // registerDropped copies a dropped file into the appropriate directory and
 // returns the destination base name. Routing (see README):
-//   - .lnk shortcuts        -> Programs/
+//   - .lnk shortcuts        -> Apps/
 //   - any other file        -> Files/, or, when the Files tab is the one being
 //                              viewed, the directory it is currently showing
 //                              (filesDir).
@@ -191,7 +222,7 @@ func (s *KobaService) registerDropped(srcPath, tab, filesDir string) (string, er
 // result inside the working directory.
 func (s *KobaService) dropDestination(srcPath, tab, filesDir string) (string, error) {
 	if strings.EqualFold(filepath.Ext(srcPath), ".lnk") {
-		return filepath.Join(s.root, categoryPrograms), nil
+		return filepath.Join(s.root, categoryApps), nil
 	}
 	// Non-shortcut: drop into the Files directory currently being viewed, else
 	// the Files root.
@@ -377,7 +408,7 @@ func (s *KobaService) RunWith(programPath string, argPaths []string) error {
 }
 
 // AddShortcut prompts for an executable and creates a .lnk pointing at it inside
-// destDir (a Programs directory). It returns the created shortcut's display name,
+// destDir (an Apps directory). It returns the created shortcut's display name,
 // or "" if the user cancelled. destDir stays inside the working directory.
 func (s *KobaService) AddShortcut(destDir string) (string, error) {
 	if err := s.validatePath(destDir); err != nil {
@@ -404,7 +435,7 @@ func (s *KobaService) AddShortcut(destDir string) (string, error) {
 // isProtected reports whether path is the working root or one of the two fixed
 // category roots, none of which may be deleted.
 func (s *KobaService) isProtected(path string) bool {
-	for _, p := range []string{s.root, filepath.Join(s.root, categoryPrograms), filepath.Join(s.root, categoryFiles)} {
+	for _, p := range []string{s.root, filepath.Join(s.root, categoryApps), filepath.Join(s.root, categoryFiles)} {
 		if pathsEqual(path, p) {
 			return true
 		}
@@ -414,7 +445,7 @@ func (s *KobaService) isProtected(path string) bool {
 
 func (s *KobaService) categoryDir(category string) (string, error) {
 	switch category {
-	case categoryPrograms, categoryFiles:
+	case categoryApps, categoryFiles:
 		return filepath.Join(s.root, category), nil
 	default:
 		return "", fmt.Errorf("unknown category %q", category)
