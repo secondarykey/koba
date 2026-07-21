@@ -127,6 +127,9 @@ body {
   justify-content: center;
   width: 34px;
   height: 34px;
+  /* Clear the content area's bottom border: the tabs sit flush against it, but
+     the buttons would otherwise straddle the line. */
+  margin-top: 8px;
   color: var(--muted);
   background: var(--panel);
   border: 1px solid var(--border);
