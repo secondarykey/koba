@@ -127,8 +127,10 @@ func main() {
 		Title:  "koba settings",
 		Hidden: true,
 		Width:  560,
-		// Tall enough for the whole page (measured at ~590px of content), so it
-		// does not open already scrolled.
+		// Tall enough that the longest pane fits without scrolling. It is only
+		// a comfortable default now: the page pins its tabs and its Close/Save
+		// footer and scrolls the pane between them, so a shorter window still
+		// works.
 		Height:           620,
 		MinWidth:         420,
 		MinHeight:        260,

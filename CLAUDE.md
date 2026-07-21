@@ -310,8 +310,11 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   Save can stay disabled until something really differs and switching panes applies
   nothing by itself. `hotkeyFromEvent` turns a keypress into koba's accelerator
   spelling; an invalid combination (no Ctrl or Alt) is simply not dirty, so Save never
-  sends one the backend would reject. It opens at 560×620, which fits the taller
-  (Display) pane without scrolling — worth re-measuring when a setting is added.
+  sends one the backend would reject. The **page does not scroll**: the tab strip and
+  the Close/Save footer are pinned to the window and only `.settings-body` between them
+  scrolls, so the buttons stay put whichever pane is open and however long it grows.
+  It opens at 560×620, which fits the longest pane without scrolling — a comfortable
+  default rather than a requirement now that the pane scrolls.
 - `frontend/src/App.tsx` — the UI: an icon grid over a **bottom** `Apps`/`Files` tab
   bar (built as `navBar` and rendered last, after the content) that also carries the
   Files breadcrumbs and the window controls, plus the collapsible Apps category

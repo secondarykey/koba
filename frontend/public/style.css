@@ -915,21 +915,25 @@ body {
 /* --- Settings window ---
    A second window sharing this stylesheet (see frontend/src/main.tsx). Unlike
    the launcher it is framed and opaque, so it has to undo the transparent
-   base the launcher relies on. */
+   base the launcher relies on.
+
+   The page itself does not scroll: the tab strip and the Close/Save footer are
+   pinned to the window and only the pane between them scrolls, so the buttons
+   are in the same place whichever pane is open and however long it is. */
 [data-window="settings"] body {
   background: var(--bg);
-  overflow: auto;
+  overflow: hidden;
 }
 
 [data-window="settings"] #root {
-  overflow: auto;
+  overflow: hidden;
 }
 
 .settings {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  min-height: 100%;
+  height: 100%;
   padding: 22px 24px 18px;
   font-size: 13px;
 }
@@ -1043,9 +1047,13 @@ body {
 }
 
 /* Reserves its line whether or not there is a message, so the buttons below
-   do not jump when saving. */
+   do not jump when saving. It also draws the footer's top edge — the rule has
+   to hang off something, and the status belongs to the footer rather than to
+   the pane: it reports what Save did. */
 .settings-status {
   min-height: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
   font-size: 12px;
 }
 
@@ -1057,12 +1065,13 @@ body {
   color: var(--danger);
 }
 
+/* Pinned to the bottom of the window: .settings-body takes all the slack, so
+   the footer needs nothing of its own to stay there. */
 .settings-actions {
   display: flex;
   align-items: center; /* same reason as .setting-row */
   justify-content: flex-end;
   gap: 8px;
-  margin-top: auto;
 }
 
 .settings-actions button {
@@ -1234,11 +1243,21 @@ body {
 }
 
 /* Holds the panes' own spacing so the tab strip and the footer do not move
-   when the taller pane is shown. */
+   when the taller pane is shown, and takes all the slack in the column: this
+   is the only part of the window that scrolls. `min-height: 0` is what lets it
+   shrink below its content — a flex item's default `min-height: auto` would
+   push the footer off the bottom instead of scrolling.
+
+   The scrollbar sits inside the page's padding rather than against the window
+   edge. That is deliberate: pulling it out means cancelling the padding here
+   and re-adding it to every pane, and the inset reads fine. */
 .settings-body {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 /* --- Toggle ---
