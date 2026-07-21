@@ -272,6 +272,10 @@ function App() {
       setConfirmDel(active)
       return
     }
+    // Ctrl+arrows are window-level shortcuts (switch tab / category), so the
+    // grid must not also move the active item.
+    if (e.ctrlKey || e.altKey || e.metaKey) return
+
     const cols = gridRef.current ? columnCount(gridRef.current) : 1
     let next = activeIndex
     switch (e.key) {
@@ -307,14 +311,27 @@ function App() {
     ...programCats.map((d) => ({ name: d.name, path: d.path })),
   ]
 
-  // Keyboard category switching (Programs): Ctrl+Up / Ctrl+Down cycle
-  // categories and open the panel. A ref keeps the listener free of stale state.
-  const catNavRef = useRef({ tab, catItems, selectedCat })
-  catNavRef.current = { tab, catItems, selectedCat }
+  // Window-level keyboard shortcuts: Ctrl+Left/Right switch tab, and (on
+  // Programs) Ctrl+Up/Down cycle categories, opening the panel. A ref keeps the
+  // listener free of stale state.
+  const navRef = useRef({ tab, catItems, selectedCat, selectTab })
+  navRef.current = { tab, catItems, selectedCat, selectTab }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const st = catNavRef.current
-      if (st.tab !== 'Programs' || !e.ctrlKey) return
+      const st = navRef.current
+      if (!e.ctrlKey) return
+
+      // Ctrl+Left / Ctrl+Right: move between the Programs and Files tabs.
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault()
+        const delta = e.key === 'ArrowRight' ? 1 : -1
+        const next = TABS[(TABS.indexOf(st.tab) + delta + TABS.length) % TABS.length]
+        if (next !== st.tab) st.selectTab(next)
+        return
+      }
+
+      // Ctrl+Up / Ctrl+Down: cycle the Programs categories.
+      if (st.tab !== 'Programs') return
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
       if (st.catItems.length === 0) return
       e.preventDefault()
@@ -508,6 +525,7 @@ function App() {
             aria-selected={tab === t}
             className={`tab ${tab === t ? 'is-active' : ''}`}
             onClick={() => selectTab(t)}
+            title={`${t}  (Ctrl+← / →)`}
           >
             {t}
           </button>

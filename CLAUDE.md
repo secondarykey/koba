@@ -29,7 +29,10 @@ headless HTTP server (no native GUI).
   (it subtracts the time the launch itself took) and honours `prefers-reduced-motion`.
 - **Keyboard grid.** The grid is fully keyboard-driven: arrows move the active item,
   `Enter` runs it, `Home`/`End` jump to ends; on each list change the first item becomes
-  active and the grid takes focus.
+  active and the grid takes focus. **`Ctrl`+arrows are window-level** instead: `Ctrl+←/→`
+  switch tab, `Ctrl+↑/↓` cycle Programs categories. Both live in one `window` keydown
+  listener (`navRef` keeps it free of stale state); the grid handler ignores any arrow
+  pressed with a modifier so the two never both act.
 - **Drag & drop registration.** Dropping files onto the window registers them: `.lnk` →
   `Programs/`, others → `Files/` (or the currently-open Files sub-dir). Duplicates error.
   Dropping files **onto a specific Program item** instead runs that program with the
