@@ -80,7 +80,8 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `KobaService`, ensures the `Programs/`/`Files/` dirs exist, warms the icon cache in a
   goroutine, then registers the service via `application.New(...)`. Runs as a **tray
   app**: the window starts `Hidden`, a system tray (icon embedded from
-  `build/appicon.png`) offers **Show**/**Exit** and left-click shows the window. Closing
+  `build/appicon.png`) offers **Show**/**Exit** and left-click toggles the window
+  (same action as the hotkey — clicking while it is up hides it). Closing
   the window is intercepted with a `RegisterHook(events.Common.WindowClosing, …)` that
   `Cancel()`s the destroy and hides instead — an `atomic.Bool` lets the tray's Exit
   (`app.Quit()`) bypass the hook. Hooks run before listeners and cancelling stops the

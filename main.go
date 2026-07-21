@@ -198,7 +198,8 @@ func main() {
 		})
 	})
 
-	// System tray: left-click shows the window; the menu offers Show and Exit.
+	// System tray: left-click toggles the window (same as the hotkey); the menu
+	// offers Show and Exit.
 	tray := app.SystemTray.New()
 	tray.SetTooltip("koba")
 	if len(trayIcon) > 0 {
@@ -212,7 +213,7 @@ func main() {
 		app.Quit()
 	})
 	tray.SetMenu(menu)
-	tray.OnClick(showWindow)
+	tray.OnClick(toggleWindow)
 
 	// Run the application. This blocks until the application has been exited.
 	if err := app.Run(); err != nil {
