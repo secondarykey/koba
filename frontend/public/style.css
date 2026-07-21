@@ -13,6 +13,48 @@
   box-sizing: border-box;
 }
 
+/* --- Scrollbars ---
+   The default WebKit scrollbar is a light grey slab that reads as a bright
+   stripe on the translucent dark panel. Restyle it as a thin, cool-toned
+   overlay: a transparent track and a subtle blue-grey thumb that brightens on
+   hover. `scrollbar-*` are the standard fallbacks for non-WebKit engines. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(130, 150, 200, 0.28) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(130, 150, 200, 0.28);
+  /* Inset border keeps the thumb visually thin while staying easy to grab. */
+  border: 3px solid transparent;
+  background-clip: padding-box;
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(110, 168, 255, 0.55);
+  background-clip: padding-box;
+}
+
+*::-webkit-scrollbar-thumb:active {
+  background: var(--accent);
+  background-clip: padding-box;
+}
+
+/* No chrome in the corner where two scrollbars meet. */
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 html, body {
   height: 100%;
   margin: 0;
