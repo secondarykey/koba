@@ -15,6 +15,12 @@ import (
 // hide itself before the backend hides the window regardless.
 const hideFallback = 500 * time.Millisecond
 
+// singleInstanceID names the lock that keeps one koba running. It is a plain
+// string baked into a Windows mutex name, so it has to stay stable: changing it
+// lets an old build and a new one run side by side, which is the situation the
+// lock exists to prevent.
+const singleInstanceID = "com.secondarykey.koba"
+
 // Wails uses Go's `embed` package to embed the frontend files into the binary.
 // Any files in the frontend/dist folder will be embedded into the binary and
 // made available to the frontend.
@@ -47,6 +53,11 @@ func main() {
 	// Pre-cache file icons in the background so the first render is instant.
 	go koba.warm()
 
+	// Bound to showWindow once the window exists. The single-instance callback
+	// cannot fire before then — it takes a second process to trigger it — but
+	// the options below are built first, so it has to be late-bound.
+	var onSecondInstance func()
+
 	// Create a new Wails application by providing the necessary options.
 	// 'Services' exposes the launcher's exported methods to the frontend.
 	app := application.New(application.Options{
@@ -57,6 +68,20 @@ func main() {
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
+		},
+		// One koba at a time. Running as a tray app makes a second instance
+		// especially unhelpful: it is invisible except for a duplicate tray
+		// icon, and both fight over the same working directory. Launching koba
+		// again is nearly always a request to *see* the launcher, so the
+		// running instance answers by showing itself and the newcomer exits.
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: singleInstanceID,
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
+				log.Printf("another koba was launched; showing this one instead")
+				if onSecondInstance != nil {
+					onSecondInstance()
+				}
+			},
 		},
 		Mac: application.MacOptions{
 			// Keep running in the tray after the window is closed/hidden.
@@ -163,6 +188,7 @@ func main() {
 		win.Show().Focus()
 		app.Event.Emit("koba:shown")
 	}
+	onSecondInstance = showWindow
 
 	// hideWindow asks the frontend to play its exit animation and hide itself
 	// (Window.Hide from JS). If the webview does not act on it — unresponsive,

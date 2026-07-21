@@ -127,6 +127,19 @@ headless HTTP server (no native GUI).
   the icons are re-extracted, not just rescaled. The extraction size is part of the
   icon cache key, so each resolution caches separately and going back to one already
   seen is free.
+- **One instance at a time.** `application.Options.SingleInstance` holds a named lock
+  (`singleInstanceID` in `main.go` — a Windows mutex name, so it must stay stable). A
+  second koba notifies the first and exits; the first answers by **showing its window**,
+  since launching a tray app again is nearly always a request to see it. A second
+  instance is otherwise pure downside here: invisible apart from a duplicate tray icon,
+  and both writing the same working directory.
+  ⚠️ **Dev-mode consequence.** `wails3 dev` sometimes leaves the previous instance alive
+  when it rebuilds (a merge rewrites many watched `.go` files at once, and the
+  kill/relaunch can race). Before the lock that showed up as two tray icons; now the
+  **freshly built** instance is the one that exits, so dev silently keeps running the
+  **stale** binary. The giveaways are the orphan's `another koba was launched...` line
+  in the dev console and the window appearing on its own. Recovery is
+  `taskkill /IM koba.exe /F`, then restart `wails3 dev`.
 - **Tray + hotkey + window.** Starts hidden in the system tray; `Ctrl+Alt+K` toggles
   show/hide globally; the ✕ button and window-close both hide to the tray (only the
   tray **Exit** quits). The window is **frameless**; transparency and always-on-top are
