@@ -99,7 +99,10 @@ headless HTTP server (no native GUI).
   The resize is **animated** (`applySize`, `RESIZE_MS`): switching mode changes the
   launcher's shape, and a window that jumps from a panel to a strip reads as a *new*
   window rather than the same one changing. A native window has no CSS transition, so
-  each frame is its own `SetSize`; one call is kept in flight at a time and a frame
+  each frame is its own `SetSize`, followed by a `Center()` — sizing alone grows the
+  window from its top-left and leaves it off-centre by half of what it gained, so
+  re-centring every step is what keeps it put and makes the change read as the launcher
+  opening out from the middle. One pair is kept in flight at a time and a frame
   arriving before the last returns is dropped, so a slow bridge coarsens the animation
   instead of making it lag. The size floor comes down before the tween and goes back up
   after — above the window at any point and the OS clamps the step. The **first**

@@ -429,8 +429,18 @@ function App() {
     // The floor cannot be above the window at any point of the way, or the OS
     // clamps the step: it comes down before the tween and goes back up after.
     await Window.SetMinSize(LAUNCHER_MIN_WIDTH, Math.min(minHeight, fromHeight, toHeight))
+
+    // Sizing alone would grow the window from its top-left corner and leave it
+    // off-centre by half of what it gained. Centring after each step keeps it
+    // where it was put and makes the change read as the launcher opening out
+    // from the middle rather than reaching to the right and down.
+    const step = async (width: number, height: number) => {
+      await Window.SetSize(width, height)
+      await Window.Center()
+    }
+
     if (!animate || reduced || (fromWidth === toWidth && fromHeight === toHeight)) {
-      await Window.SetSize(toWidth, toHeight)
+      await step(toWidth, toHeight)
       await Window.SetMinSize(LAUNCHER_MIN_WIDTH, minHeight)
       return
     }
@@ -440,13 +450,13 @@ function App() {
       let inFlight = false
       const tick = (now: number) => {
         const t = Math.min(1, (now - start) / RESIZE_MS)
-        if (t >= 1) { void Window.SetSize(toWidth, toHeight).then(() => done()); return }
+        if (t >= 1) { void step(toWidth, toHeight).then(() => done()); return }
         if (!inFlight) {
           inFlight = true
           const eased = 1 - Math.pow(1 - t, 3)
           const width = Math.round(fromWidth + (toWidth - fromWidth) * eased)
           const height = Math.round(fromHeight + (toHeight - fromHeight) * eased)
-          void Window.SetSize(width, height).finally(() => { inFlight = false })
+          void step(width, height).finally(() => { inFlight = false })
         }
         resizeFrame.current = requestAnimationFrame(tick)
       }
