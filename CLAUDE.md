@@ -265,6 +265,13 @@ headless HTTP server (no native GUI).
   **stale** binary. The giveaways are the orphan's `another koba was launched...` line
   in the dev console and the window appearing on its own. Recovery is
   `taskkill /IM koba.exe /F`, then restart `wails3 dev`.
+  Two further symptoms come from things the orphan is still holding. It owns the
+  **global hotkey**, so a build that does survive logs `could not register global
+  shortcut` and the hotkey appears dead — it is bound, just to the wrong process. And
+  it still writes **`config.json`**, which is now written far more often than it used
+  to be (every window resize, debounced), so settings saved from the new instance can
+  be overwritten by the old one seconds later. Both look like bugs in whatever was
+  just changed; check for an orphan before believing them.
 - **Hotkey.** The **one** global shortcut koba owns — everything else it listens for
   only works while its window is up. `Ctrl+Alt+K` by default, changed in Settings by
   pressing the combination into a recording field. The field reads
