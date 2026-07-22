@@ -84,7 +84,7 @@ func main() {
 	// Create a new Wails application by providing the necessary options.
 	// 'Services' exposes the launcher's exported methods to the frontend.
 	app := application.New(application.Options{
-		Name:        "koba",
+		Name:        "Koba",
 		Description: "A launcher for apps and files",
 		Services: []application.Service{
 			application.NewService(koba),
@@ -114,7 +114,7 @@ func main() {
 
 	// Create the main window, hidden by default. It is revealed from the tray.
 	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:          "koba",
+		Title:          "Koba",
 		Hidden:         true,
 		Frameless:      true,            // custom title bar / drag handled in the frontend
 		EnableFileDrop: true,            // register files by dragging them onto the window
@@ -141,7 +141,7 @@ func main() {
 	// one and shown from the tray. It shares the frontend bundle and selects
 	// its view with a URL query (see frontend/src/main.tsx).
 	settingsWin := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  "koba settings",
+		Title:  "Koba Settings",
 		Hidden: true,
 		Width:  560,
 		// Tall enough that the longest pane fits without scrolling. It is only
@@ -362,7 +362,7 @@ func main() {
 	// System tray: left-click toggles the window (same as the hotkey); the menu
 	// offers Show and Exit.
 	tray := app.SystemTray.New()
-	tray.SetTooltip("koba")
+	tray.SetTooltip("Koba")
 	if len(trayIcon) > 0 {
 		tray.SetIcon(trayIcon)
 	}

@@ -1,13 +1,13 @@
 [Desktop Entry]
 Version=1.0
-Name=My Product
-Comment=A koba application
+Name=Koba
+Comment=Koba - Launcher
 # The Exec line includes %u to pass the URL to the application
-Exec=/usr/local/bin/koba.exe %u
+Exec=/usr/local/bin/koba %u
 Terminal=false
 Type=Application
-Icon=koba.exe
+Icon=koba
 Categories=Utility;
-StartupWMClass=koba.exe
+StartupWMClass=koba
 
  

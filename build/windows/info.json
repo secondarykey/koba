@@ -5,11 +5,11 @@
 	"info": {
 		"0000": {
 			"ProductVersion": "0.1.0",
-			"CompanyName": "My Company",
-			"FileDescription": "A koba application",
-			"LegalCopyright": "© 2026, My Company",
-			"ProductName": "My Product",
-			"Comments": "This is a comment"
+			"CompanyName": "secondarykey",
+			"FileDescription": "Koba - Launcher",
+			"LegalCopyright": "(c) 2026, secondarykey",
+			"ProductName": "Koba",
+			"Comments": "A launcher for apps and files"
 		}
 	}
 }
