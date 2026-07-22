@@ -19,13 +19,17 @@ function columnCount(grid: HTMLElement): number {
   return Math.max(1, cols)
 }
 
-// Line shows what Apps shows — the selected category's shortcuts — as one
+// Dock shows what Apps shows — the selected category's shortcuts — as one
 // endless row instead of a grid. It is a tab rather than a mode Apps is put
-// into: Apps and Files are the editing surfaces and are always there, and Line
+// into: Apps and Files are the editing surfaces and are always there, and Dock
 // is the launcher, added beside them when the setting offers it. It comes
 // first because that is where the window opens.
-type Tab = 'Line' | 'Apps' | 'Files'
-const TABS_WITH_LINE: Tab[] = ['Line', 'Apps', 'Files']
+//
+// It was called **Line**, after its shape rather than its job. The config keys
+// it is stored under still answer to that name — see legacyViewModeLine in
+// config.go — but nothing on this side does.
+type Tab = 'Dock' | 'Apps' | 'Files'
+const TABS_WITH_DOCK: Tab[] = ['Dock', 'Apps', 'Files']
 const TABS_PLAIN: Tab[] = ['Apps', 'Files']
 
 // What opens an item with the mouse. Must match the constants in config.go.
@@ -33,7 +37,7 @@ type Activation = 'double' | 'single'
 
 // Which layout the window is sized for — one per tab; the names must match the
 // Layout* constants in config.go.
-type Layout = 'apps' | 'files' | 'line'
+type Layout = 'apps' | 'files' | 'dock'
 
 // The size floor, restated from main.go's MinWidth / minLauncherHeight: the
 // runtime's SetMinSize takes both dimensions and there is no way to ask what
@@ -50,19 +54,19 @@ const WINDOW_SIZE_SAVE_MS = 400
 // the launcher getting out of its own way, not a thing to watch.
 const RESIZE_MS = 180
 
-// Wheel delta that moves the Line strip on by one item. About one notch of a
+// Wheel delta that moves the Dock strip on by one item. About one notch of a
 // mouse wheel, so a trackpad's smaller deltas accumulate into the same step.
 const WHEEL_STEP = 50
 
-// How long a step of the Line strip takes to slide. Must match the transition
+// How long a step of the Dock strip takes to slide. Must match the transition
 // in style.css: the centre is put back in the home copy when it has played.
-const LINE_SLIDE_MS = 220
+const DOCK_SLIDE_MS = 220
 
 // The repeated copies of the list that make the strip endless — an odd number,
 // so one is the middle. Three is the least that leaves a whole list on either
 // side of home; short lists get more, or a wide window would see past them.
-const LINE_MIN_COPIES = 3
-const LINE_MIN_TILES = 24
+const DOCK_MIN_COPIES = 3
+const DOCK_MIN_TILES = 24
 
 // Window transition durations; must match the window-in/window-out keyframes in
 // style.css. The exit stays well under the backend's own hide fallback (500ms).
@@ -97,8 +101,8 @@ function App() {
   const [selectedCat, setSelectedCat] = useState<string>('')  // selected category path
   const [catsOpen, setCatsOpen] = useState<boolean>(false)    // category panel collapsed by default
 
-  // Whether the Line tab is offered at all — the setting, not the tab in use.
-  const [lineTab, setLineTab] = useState<boolean>(false)
+  // Whether the Dock tab is offered at all — the setting, not the tab in use.
+  const [dockTab, setDockTab] = useState<boolean>(false)
   // Whether Files remembers a window size of its own instead of sharing Apps'.
   const [separateSizes, setSeparateSizes] = useState<boolean>(false)
   const [activation, setActivation] = useState<Activation>('double')
@@ -196,10 +200,10 @@ function App() {
       setLoading(true)
       try {
         // In a category, show only the shortcuts; sub-directories are categories.
-        // Line and Apps list the same directory but name different surfaces:
+        // Dock and Apps list the same directory but name different surfaces:
         // they are the same shortcuts looked at for different reasons, so each
         // gets the order set for it.
-        const list = (await KobaService.ListDir(selectedCat, tab === 'Line' ? 'line' : 'apps')) ?? []
+        const list = (await KobaService.ListDir(selectedCat, tab === 'Dock' ? 'dock' : 'apps')) ?? []
         setEntries(list.filter((e) => !e.isDir))
       } catch (err) {
         setError(String(err)); setEntries([])
@@ -239,14 +243,14 @@ function App() {
     return () => { off() }
   }, [])
 
-  // Whether Line is offered as a tab. Nothing but the tab strip depends on the
+  // Whether Dock is offered as a tab. Nothing but the tab strip depends on the
   // setting itself: the strip's styling follows the tab that is open (the
-  // line-layout class in style.css), so there is nothing to put on <html> and
-  // nothing to reload — Line lists what Apps lists.
+  // dock-layout class in style.css), so there is nothing to put on <html> and
+  // nothing to reload — Dock lists what Apps lists.
   useEffect(() => {
-    KobaService.LineTab().then(setLineTab).catch(() => {})
-    const off = Events.On('koba:linetabchanged', (ev: { data?: boolean }) => {
-      if (typeof ev.data === 'boolean') setLineTab(ev.data)
+    KobaService.DockTab().then(setDockTab).catch(() => {})
+    const off = Events.On('koba:docktabchanged', (ev: { data?: boolean }) => {
+      if (typeof ev.data === 'boolean') setDockTab(ev.data)
     })
     return () => { off() }
   }, [])
@@ -293,12 +297,12 @@ function App() {
     return () => { off() }
   }, [])
 
-  const tabs = lineTab ? TABS_WITH_LINE : TABS_PLAIN
+  const tabs = dockTab ? TABS_WITH_DOCK : TABS_PLAIN
 
   const selectTab = (t: Tab) => {
     if (t === 'Files') setFilesPath(filesRoot)
     // Apps is where the tree is worked on, so going there starts at the top of
-    // it. Line is the launcher and keeps the category it was left on — the
+    // it. Dock is the launcher and keeps the category it was left on — the
     // same reason a reveal does not reset it either.
     if (t === 'Apps') setSelectedCat(appsRoot)
     setDropError('')
@@ -310,13 +314,13 @@ function App() {
     if (t === tab) reload()
   }
 
-  // Follow the setting. Switching Line on opens it — that is the tab someone
+  // Follow the setting. Switching Dock on opens it — that is the tab someone
   // who wants a launcher strip wants to be on, and the same reason every
   // reveal goes there. Switching it off strands whoever is standing on it, so
-  // they land on Apps, which is what Line was showing anyway.
+  // they land on Apps, which is what Dock was showing anyway.
   useEffect(() => {
-    setTab((t) => (lineTab ? 'Line' : t === 'Line' ? 'Apps' : t))
-  }, [lineTab])
+    setTab((t) => (dockTab ? 'Dock' : t === 'Dock' ? 'Apps' : t))
+  }, [dockTab])
 
   // How long the launch animation plays before the window hides. Long enough to
   // read as "it fired", short enough not to feel like lag.
@@ -396,14 +400,14 @@ function App() {
   // with the two sizes identical. Sharing means literally being the same
   // layout — which is 'apps', where the shared size has always been stored.
   //
-  // The Line strip's **height** is not remembered: it is one row of icons,
+  // The Dock strip's **height** is not remembered: it is one row of icons,
   // measured from what is on screen. Only the page can do that — the row
   // height depends on the icon tier and style.css derives the whole tile from
   // it, so Go would need a second copy of those numbers. Its width is
   // remembered like any other.
-  const oneRow = tab === 'Line'
+  const oneRow = tab === 'Dock'
   const layout: Layout =
-    oneRow ? 'line' : (separateSizes && tab === 'Files') ? 'files' : 'apps'
+    oneRow ? 'dock' : (separateSizes && tab === 'Files') ? 'files' : 'apps'
   const layoutRef = useRef(layout) // for the resize listener, which is stable
   layoutRef.current = layout
 
@@ -562,7 +566,7 @@ function App() {
     return () => { cancelled = true; cancelAnimationFrame(resizeFrame.current) }
   }, [layout, oneRow, entries, flushSize, applySize])
 
-  // Keep the active item scrolled into view as it moves. Line mode does not
+  // Keep the active item scrolled into view as it moves. The Dock does not
   // scroll — it slides the row under a fixed centre instead, below.
   useEffect(() => {
     if (oneRow) return
@@ -570,7 +574,7 @@ function App() {
     el?.scrollIntoView({ block: 'nearest' })
   }, [oneRow, activeIndex, entries])
 
-  // --- Line mode: the active item is the centre --------------------------
+  // --- The Dock: the active item is the centre --------------------------
   //
   // The strip does not scroll under a moving cursor; the cursor stays put and
   // the row slides beneath it, so whatever is in the middle is what Enter (or
@@ -579,7 +583,7 @@ function App() {
   // items to reach the centre, and percentage padding on a flex item resolves
   // against the *parent's* width — which is 200px wider whenever the category
   // panel is open, putting the centre 100px off.
-  const [lineOffset, setLineOffset] = useState(0)
+  const [dockOffset, setDockOffset] = useState(0)
 
   // The strip has no ends: the list is laid out several times over, so there is
   // always another icon coming into view on either side. `copies` is odd and
@@ -587,7 +591,7 @@ function App() {
   // whole list rendered to its left and right. Short lists get more copies, or
   // a wide window would run past the two flanking ones and show a gap.
   const copies = oneRow && entries.length > 0
-    ? Math.max(LINE_MIN_COPIES, Math.ceil(LINE_MIN_TILES / entries.length)) | 1
+    ? Math.max(DOCK_MIN_COPIES, Math.ceil(DOCK_MIN_TILES / entries.length)) | 1
     : 1
   const homeBase = Math.floor(copies / 2) * entries.length
 
@@ -606,8 +610,8 @@ function App() {
 
   // Rebuilt every render so the ResizeObserver below always calls a current
   // version, without having to re-observe when the active item changes.
-  const centreLine = useRef(() => {})
-  centreLine.current = () => {
+  const centreDock = useRef(() => {})
+  centreDock.current = () => {
     const row = gridRef.current
     const wrap = row?.parentElement
     const el = row?.children[oneRow ? centreSlot : activeIndex] as HTMLElement | undefined
@@ -616,12 +620,12 @@ function App() {
     // parent in this mode); the row starts at the wrap's left padding, and
     // clientWidth spans both paddings.
     const padLeft = parseFloat(getComputedStyle(wrap).paddingLeft)
-    setLineOffset(Math.round(wrap.clientWidth / 2 - padLeft - el.offsetLeft - el.offsetWidth / 2))
+    setDockOffset(Math.round(wrap.clientWidth / 2 - padLeft - el.offsetLeft - el.offsetWidth / 2))
   }
 
   useLayoutEffect(() => {
-    if (!oneRow) { setLineOffset(0); return }
-    centreLine.current()
+    if (!oneRow) { setDockOffset(0); return }
+    centreDock.current()
   }, [oneRow, centreSlot, activeIndex, entries, catsOpen])
 
   // A new listing (or entering the mode) starts from home, with no slide: there
@@ -653,7 +657,7 @@ function App() {
     // otherwise sit on the wrong tile until there was.
     const sameItem = ((centreSlot % entries.length) + entries.length) % entries.length === activeIndex
     if (!sameItem || Math.abs(centreSlot - home) >= entries.length) { rehome(); return }
-    const timer = window.setTimeout(rehome, LINE_SLIDE_MS)
+    const timer = window.setTimeout(rehome, DOCK_SLIDE_MS)
     return () => window.clearTimeout(timer)
   }, [oneRow, centreSlot, activeIndex, entries, homeBase])
 
@@ -667,7 +671,7 @@ function App() {
 
   // Move the centre along the strip, in either direction, without end. The
   // slot is what moves; the item follows from it.
-  const stepLine = (delta: number) => {
+  const stepDock = (delta: number) => {
     const n = entries.length
     if (n === 0) return
     const slot = centreSlot + delta
@@ -680,7 +684,7 @@ function App() {
   useEffect(() => {
     const wrap = gridRef.current?.parentElement
     if (!oneRow || !wrap) return
-    const observer = new ResizeObserver(() => centreLine.current())
+    const observer = new ResizeObserver(() => centreDock.current())
     observer.observe(wrap)
     return () => observer.disconnect()
   }, [oneRow, entries])
@@ -690,13 +694,13 @@ function App() {
   // without moving the selection would break the one rule of the mode. Deltas
   // are accumulated so a trackpad's many small ones step once, like a notch.
   const wheelDelta = useRef(0)
-  const onLineWheel = (e: React.WheelEvent) => {
+  const onDockWheel = (e: React.WheelEvent) => {
     if (entries.length === 0) return
     wheelDelta.current += e.deltaY !== 0 ? e.deltaY : e.deltaX
     const steps = Math.trunc(wheelDelta.current / WHEEL_STEP)
     if (steps === 0) return
     wheelDelta.current -= steps * WHEEL_STEP
-    stepLine(steps)
+    stepDock(steps)
   }
 
   // --- Files selection ----------------------------------------------------
@@ -919,13 +923,13 @@ function App() {
     // they extend the selection.
     if (e.ctrlKey || e.altKey || e.metaKey) return
 
-    // The Line strip has no ends to stop at: it is one row repeated, so the
+    // The Dock strip has no ends to stop at: it is one row repeated, so the
     // arrows just keep it moving and the list comes round again. In the tiled
     // grids the ends stay hard, since there a row above or below is what "past
     // the end" would have meant.
     if (oneRow && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
       e.preventDefault()
-      stepLine(e.key === 'ArrowRight' ? 1 : -1)
+      stepDock(e.key === 'ArrowRight' ? 1 : -1)
       return
     }
 
@@ -987,10 +991,10 @@ function App() {
   // the pull-tab or by clicking a category, is theirs and stays put.
   const catsAutoOpened = useRef(false)
 
-  // Window-level keyboard shortcuts: Ctrl+Left/Right switch tab, and (on Line
+  // Window-level keyboard shortcuts: Ctrl+Left/Right switch tab, and (on Dock
   // and Apps, which share a category) Ctrl+Up/Down cycle categories, opening
   // the panel. A ref keeps the listener free of stale state — the set of tabs
-  // included, since Line comes and goes with the setting.
+  // included, since Dock comes and goes with the setting.
   const navRef = useRef({ tab, tabs, catItems, selectedCat, selectTab, catsOpen })
   navRef.current = { tab, tabs, catItems, selectedCat, selectTab, catsOpen }
   useEffect(() => {
@@ -999,7 +1003,7 @@ function App() {
       if (!e.ctrlKey) return
 
       // Ctrl+Left / Ctrl+Right: move between the tabs. This is the only way out
-      // of Line, which has no bottom bar to click.
+      // of Dock, which has no bottom bar to click.
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault()
         const delta = e.key === 'ArrowRight' ? 1 : -1
@@ -1009,7 +1013,7 @@ function App() {
         return
       }
 
-      // Ctrl+Up / Ctrl+Down: cycle the categories. Line and Apps show the same
+      // Ctrl+Up / Ctrl+Down: cycle the categories. Dock and Apps show the same
       // ones, so both get this; Files has its own navigation.
       if (st.tab === 'Files') return
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
@@ -1079,11 +1083,11 @@ function App() {
   const reveal = useCallback(() => {
     setWinAnim('in')
     window.setTimeout(() => setWinAnim(''), WINDOW_IN_MS)
-    // Line is the fast way in, so a launcher that has it always comes up there
+    // Dock is the fast way in, so a launcher that has it always comes up there
     // — whatever tab the last visit wandered off to. setTab rather than
     // selectTab: the category it was left on is kept, since that is the one
     // thing about the strip worth carrying between visits.
-    if (lineTabRef.current) setTab('Line')
+    if (dockTabRef.current) setTab('Dock')
     // The launcher is hidden most of the time, so files may have changed behind
     // its back; refresh every time it comes up.
     reloadRef.current()
@@ -1092,8 +1096,8 @@ function App() {
   // Read the live values inside the stable listeners below.
   const winAnimRef = useRef(winAnim)
   winAnimRef.current = winAnim
-  const lineTabRef = useRef(lineTab)
-  lineTabRef.current = lineTab
+  const dockTabRef = useRef(dockTab)
+  dockTabRef.current = dockTab
   const oneRowRef = useRef(oneRow)
   oneRowRef.current = oneRow
 
@@ -1113,7 +1117,7 @@ function App() {
     const offHide = Events.On('koba:hiderequest', () => hideWithEffect())
 
     // "Hide when it loses focus": Go only emits this while the setting is on,
-    // so what is left to decide here is where it applies. The **Line strip
+    // so what is left to decide here is where it applies. The **Dock strip
     // only** — Tile is where the things that legitimately take focus live (the
     // native picker behind the +, the properties sheet, a drag starting in
     // Explorer), and a window that vanished for those would be unusable. A
@@ -1240,12 +1244,12 @@ function App() {
           tabIndex={0}
           ref={gridRef}
           onKeyDown={onGridKeyDown}
-          onWheel={oneRow ? onLineWheel : undefined}
-          style={oneRow ? { transform: `translateX(${lineOffset}px)` } : undefined}
+          onWheel={oneRow ? onDockWheel : undefined}
+          style={oneRow ? { transform: `translateX(${dockOffset}px)` } : undefined}
           data-no-slide={oneRow && noSlide ? '' : undefined}
           aria-label="items"
         >
-          {/* In Line mode the list is rendered several times over, so `slot`
+          {/* On the Dock the list is rendered several times over, so `slot`
               (which copy) and `i` (which item) part company. The centre is a
               slot: only the one under it is active, not its look-alikes. */}
           {slots.map(({ entry, index: i, slot }) => {
@@ -1425,11 +1429,11 @@ function App() {
         </div>
       )}
 
-      {/* Line and Apps are the same surface — the selected category's
+      {/* Dock and Apps are the same surface — the selected category's
           shortcuts, and the panel that picks the category. What differs is the
-          shape, which line-layout supplies: one non-wrapping row, no +. */}
+          shape, which dock-layout supplies: one non-wrapping row, no +. */}
       {tab !== 'Files' ? (
-        <main className={`content apps-layout ${oneRow ? 'line-layout' : ''}`}>
+        <main className={`content apps-layout ${oneRow ? 'dock-layout' : ''}`}>
           <div className="grid-wrap">{gridRegion}</div>
           {/* Add a shortcut: floats over the bottom-right of the grid, so it is
               where new items land without taking any room from the icons. */}
@@ -1536,7 +1540,7 @@ function App() {
         </main>
       )}
 
-      {/* The Line tab drops the bottom bar entirely — tabs, breadcrumbs and the
+      {/* The Dock tab drops the bottom bar entirely — tabs, breadcrumbs and the
           ✕ — because the bar is most of what the strip is not. What is left
           reaches the same places: Ctrl+←/→ for the other tabs (which bring the
           bar back with them), the hotkey or the tray to hide, and the strip's

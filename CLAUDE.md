@@ -15,10 +15,10 @@ generated bindings. The same Go binary can also be built in **server mode** as a
 headless HTTP server (no native GUI).
 
 ### Current behaviour (launcher UX)
-- **Tabs.** `Apps` shows a shortcut grid; `Files` is an Explorer-style browser; **`Line`**
+- **Tabs.** `Apps` shows a shortcut grid; `Files` is an Explorer-style browser; **`Dock`**
   is a third tab, present only when the setting offers it, showing what Apps shows as a
   single row (see below). Apps and Files are the **editing** surfaces and are always
-  there — Line is added beside them, never in place of either.
+  there — Dock is added beside them, never in place of either.
   There is **no refresh button**: the list reloads every time the window is revealed
   (`reveal()`) and whenever a tab is clicked, including the already-active one — a
   plain `setTab` to the same value would otherwise change no state and not reload.
@@ -39,19 +39,28 @@ headless HTTP server (no native GUI).
   covering the icons. One the user opened — the pull-tab, or clicking a category —
   is theirs and stays. A category's grid shows only the
   shortcuts (sub-dirs are categories, not grid items). `.lnk` extensions are hidden.
-- **The Line tab** (`lineTab`, off by default). A **tab, not a mode**: Line strips the
+- **The Dock tab** (`dockTab`, off by default). It was called **Line** — named after its
+  shape rather than its job — and before that it was not a tab at all. `Launcher` was the
+  obvious alternative and was rejected: koba *is* a launcher, so a tab of that name
+  invites "then what are the other two?". `Dock` says what the tab is for and borrows a
+  meaning everyone already has, while the code and these notes go on calling the thing
+  itself **the strip**, which is what it looks like. The four config keys it owns
+  (`dockTab` / `dockSort` / `dockWidth` / `dockRecentFirst`) still read their `line*`
+  spelling when the new one is absent, so the rename resets nobody's launcher — see
+  `legacyViewModeLine` in `config.go`, which now documents two generations of the name.
+  A **tab, not a mode**: Dock strips the
   launcher to a single non-wrapping row, drops the bottom bar entirely (tabs,
   breadcrumbs, ✕) and **shrinks the window to that row**, while Apps and Files carry on
   being the grid and the browser they always were. It was a view mode that Apps was put
   into, which made the two inseparable — turning the strip on took the Apps grid away,
   and the window had to follow the *pair* (mode, tab). Now each tab is one layout and
-  the window follows the tab. What Line lists is what Apps lists: the selected
+  the window follows the tab. What Dock lists is what Apps lists: the selected
   category's shortcuts, `selectedCat` shared between them, so `Ctrl+↑/↓` cycles
   categories on both. The strip reaches the same places the bar would: `Ctrl+←/→` for
   the other tabs (which bring the bar back with them), the hotkey or the tray to hide,
   and the strip's own padding to drag the window. Both `+` buttons are hidden — adding
   a shortcut or a category is a setup job, and the category prompt is a modal with
-  nowhere to go in a window one row tall. Line is where the launcher **opens**: every
+  nowhere to go in a window one row tall. Dock is where the launcher **opens**: every
   `reveal()` switches to it, and so does turning the setting on. `reveal()` uses
   `setTab` rather than `selectTab` so the category survives between visits; an explicit
   switch **to Apps** still resets to the root, since that is the tab you go to in order
@@ -76,12 +85,12 @@ headless HTTP server (no native GUI).
   end for the first and last items to reach the centre, and percentage padding on a
   flex item resolves against the *parent's* width — 200px wider whenever the category
   panel is open, which would put the centre 100px off. The offset is measured in
-  `App.tsx` (`centreLine`), recomputed by a `ResizeObserver` since the middle moves
+  `App.tsx` (`centreDock`), recomputed by a `ResizeObserver` since the middle moves
   with the window and with the panel. The **wheel walks the strip** rather than
   scrolling it, accumulating deltas so a trackpad steps like a notch: with the row
   translated there is nothing to scroll, and icons that moved without the selection
   would break the one rule of the mode. `style.css` keys all of this off a
-  **`.line-layout` class** on the same `<main>` Apps renders — the two share their
+  **`.dock-layout` class** on the same `<main>` Apps renders — the two share their
   markup, and the class is the difference — rather than an attribute on `<html>`: what
   is on screen is now the tab, and nothing outside the tab needs to know.
   **Hide when it loses focus** (off by default) belongs to this tab: Go emits
@@ -99,12 +108,12 @@ headless HTTP server (no native GUI).
   `App.tsx` restate `main.go`'s numbers because `SetMinSize` takes both dimensions and
   nothing can ask what they were.
 - **Window size, per layout.** Sizes are remembered per **layout** — `apps`, `files`,
-  `line`, holding `appsSize` / `filesSize` / `lineWidth` in the config. The strip is one
+  `dock`, holding `appsSize` / `filesSize` / `dockWidth` in the config. The strip is one
   layout; **Apps and Files share the other by default**, since both are where things get
   organised and a window that changed shape on every crossing between them would be
   moving for no reason the user asked for. **`separateSizes`** splits them for anyone who
   wants a short wide grid of shortcuts and a tall file browser — which is what koba did
-  before, back when Line was a mode and `apps` meant "the launcher grid" rather than
+  before, back when Dock was a mode and `apps` meant "the launcher grid" rather than
   "the management panel". The mapping from tab to layout is made in **`App.tsx`**, not in
   Go: sharing has to mean being *literally the same layout*, because the resize effect
   keys off the layout changing and would otherwise `Center()` the window — moving one the
@@ -145,17 +154,17 @@ headless HTTP server (no native GUI).
 - **Sort order, per surface.** Items are listed by `name` (the default, and koba's
   original order) or by `modified`, **newest first** — the reason to ask for that order
   is to find what you were last working on. Each of the three tabs keeps its own
-  (`lineSort` / `appsSort` / `filesSort`), which is where this differs from the window
-  sizes: Line and Apps list the *same* shortcuts and share `selectedCat`, but they are
+  (`dockSort` / `appsSort` / `filesSort`), which is where this differs from the window
+  sizes: Dock and Apps list the *same* shortcuts and share `selectedCat`, but they are
   looked at for different reasons, and the freshest thing is worth surfacing on one
   without disturbing the other. Files additionally has **folders-before-files**
   (`filesDirsFirst`, **on** by default, `*bool` on read like the other defaults-on
   settings), which holds directories at the top whatever the order is, the way Explorer
   does — a folder is somewhere to go rather than something to open. It is Files-only
-  because it is meaningless elsewhere: Apps and Line drop sub-directories from the grid,
+  because it is meaningless elsewhere: Apps and Dock drop sub-directories from the grid,
   since those are categories over in the panel.
   The sorting is **backend-side**, and the frontend names its **surface** rather than
-  passing an order: `ListDir(dir, "files" | "apps" | "line" | "")` looks the setting up
+  passing an order: `ListDir(dir, "files" | "apps" | "dock" | "")` looks the setting up
   itself, so the order lives in one place and a change means only *re-listing*, never
   re-reading a setting — which is why `koba:sortchanged` carries no payload. The empty
   surface is the default name order, and is what the **category panel** asks for: the
@@ -164,9 +173,9 @@ headless HTTP server (no native GUI).
   an unreadable entry stamps 0 and sorts last rather than dropping out of the listing.
   Equal times fall through to the name, so a tree unpacked in one go still has a fixed
   order instead of whatever `ReadDir` returned.
-- **Recently used first**, on **Line only** (`lineRecentFirst`, off by default). What has
+- **Recently used first**, on **Dock only** (`dockRecentFirst`, off by default). What has
   been launched leads the strip, most recent first, with the base order carrying on
-  behind it — it sits *ahead of* `lineSort` rather than replacing it. The **setting** is
+  behind it — it sits *ahead of* `dockSort` rather than replacing it. The **setting** is
   persisted; the **history is not**, and that is the design rather than a shortcut: the
   strip should drift towards what *this* session is about, whereas a stored order would
   hand every new session the arrangement of the last one and open the launcher on
@@ -195,9 +204,9 @@ headless HTTP server (no native GUI).
 - **Keyboard grid.** The grid is fully keyboard-driven: arrows move the active item,
   `Enter` runs it, `Home`/`End` jump to ends; on each list change the first item becomes
   active and the grid takes focus. **`Ctrl`+arrows are window-level** instead: `Ctrl+←/→`
-  walk the tabs, `Ctrl+↑/↓` cycle the categories on Line and Apps alike. Both live in one
+  walk the tabs, `Ctrl+↑/↓` cycle the categories on Dock and Apps alike. Both live in one
   `window` keydown listener (`navRef` keeps it free of stale state, the tab list
-  included, since Line comes and goes); the grid handler ignores any arrow
+  included, since Dock comes and goes); the grid handler ignores any arrow
   pressed with a modifier so the two never both act.
 - **Drag & drop registration.** Dropping files onto the window registers them: `.lnk` →
   `Apps/`, others → `Files/` (or the currently-open Files sub-dir). Duplicates error.
@@ -261,16 +270,16 @@ headless HTTP server (no native GUI).
   Shortcuts are **moved between categories by dragging** them onto a category in the
   panel; dragging over the closed pull-tab opens the panel mid-drag. A drop back into
   the item's own directory is a no-op rather than an error.
-  **`Ctrl+V` is scoped to the tab** (one window-level `paste` listener): on Line and Apps
+  **`Ctrl+V` is scoped to the tab** (one window-level `paste` listener): on Dock and Apps
   it runs the active app with the clipboard text as its first argument (→ `RunWith`),
   so "copy full path" in Files then paste onto an editor opens that file; on Files it
   completes a cut. Suppressed while a rename/modal is up.
 - **Settings.** The tray's **Settings...** opens a *second window* — framed and opaque,
   unlike the launcher — split into four panes, divided by what a setting is *about*
   rather than by what it is stored next to: **Display** is the items — icon size, icon
-  resolution, the per-tab sort orders (with folders-first and Line's
+  resolution, the per-tab sort orders (with folders-first and Dock's
   recently-used-first) and what opens one — while **Window** is the frame around them —
-  always-on-top, transparency, the Line tab and hide-on-blur, and whether Apps and Files
+  always-on-top, transparency, the Dock tab and hide-on-blur, and whether Apps and Files
   are sized separately. **Hotkey** (the global show/hide combination) and **Directory**
   (the working directory) are the other two. Display and Window were one pane until it
   grew long enough that finding anything in it meant reading all of it. It
@@ -456,10 +465,10 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `List`, `ListDir`, `Open`,
   `IconSize`, `SetIconSize`, `IconResolution`, `SetIconResolution`, `IconResolutions`,
   `RecommendedIconResolution`, `AlwaysOnTop`, `SetAlwaysOnTop`, `Transparent`,
-  `SetTransparent`, `LineTab`, `SetLineTab`, `HideOnBlur`, `SetHideOnBlur`,
+  `SetTransparent`, `DockTab`, `SetDockTab`, `HideOnBlur`, `SetHideOnBlur`,
   `SeparateSizes`, `SetSeparateSizes`, `Activation`, `SetActivation`, `WindowSize`,
   `SetWindowSize`, `SortOrder`, `SetSortOrder`, `FilesDirsFirst`, `SetFilesDirsFirst`,
-  `LineRecentFirst`, `SetLineRecentFirst`,
+  `DockRecentFirst`, `SetDockRecentFirst`,
   `Hotkey`, `DefaultHotkey`, `SetHotkey`, plus the Explorer/launch operations `Rename`, `Move`, `Copy`, `CreateFolder`,
   `Delete`, `CopyToClipboard`, `CopyText`, `Properties`, `RunWith`, `AddShortcut`.
   `Move`, `Copy`, `Delete`
@@ -487,9 +496,9 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   mutex and every path is built from `rootDir()` rather than the field — reading
   `s.root` directly outside that accessor is a bug. `SetRoot` also empties the icon
   cache, since none of the cached paths are on screen any more.
-- `config.go` — the persisted `Config` (working directory, the Line tab, hide-on-blur,
+- `config.go` — the persisted `Config` (working directory, the Dock tab, hide-on-blur,
   activation, per-layout window sizes and whether Apps and Files share one, the per-tab
-  sort orders, folders-before-files and Line's recently-used-first, icon size tier,
+  sort orders, folders-before-files and Dock's recently-used-first, icon size tier,
   icon resolution, always-on-top, transparency, global hotkey), stored as
   JSON under `os.UserConfigDir()/koba/config.json`, plus the `iconTierCSSPixels` and
   `iconResolutions` tables, `recommendedIconResolution`, `validActivation`,

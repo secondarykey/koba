@@ -24,18 +24,18 @@ const SORT_ORDERS = [
 ]
 
 // The surfaces that sort independently — the Surface* constants in config.go.
-// Line is offered only while the Line tab is, since a tab that is not there has
+// Dock is offered only while the Dock tab is, since a tab that is not there has
 // no order worth setting.
-type Surface = 'line' | 'apps' | 'files'
+type Surface = 'dock' | 'apps' | 'files'
 const SURFACES: { value: Surface; label: string }[] = [
-  { value: 'line', label: 'Line' },
+  { value: 'dock', label: 'Dock' },
   { value: 'apps', label: 'Apps' },
   { value: 'files', label: 'Files' },
 ]
 
 // What the pickers show until the backend answers. Only ever on screen for the
 // moment before the real orders arrive.
-const SORT_DEFAULTS: Record<Surface, string> = { line: 'name', apps: 'name', files: 'name' }
+const SORT_DEFAULTS: Record<Surface, string> = { dock: 'name', apps: 'name', files: 'name' }
 
 // The panes, split by what a setting is *about* rather than by what it happens
 // to be stored next to. Display is the items — how they are drawn, ordered and
@@ -126,8 +126,8 @@ export default function Settings() {
   const [draft, setDraft] = useState('')
   const [saved, setSaved] = useState('')
   const [fallback, setFallback] = useState('')
-  const [lineTab, setLineTab] = useState(false)
-  const [savedLineTab, setSavedLineTab] = useState(false)
+  const [dockTab, setDockTab] = useState(false)
+  const [savedDockTab, setSavedDockTab] = useState(false)
   const [hideOnBlur, setHideOnBlur] = useState(false)
   const [savedHideOnBlur, setSavedHideOnBlur] = useState(false)
   const [separateSizes, setSeparateSizes] = useState(false)
@@ -161,7 +161,7 @@ export default function Settings() {
   useEffect(() => {
     KobaService.Root().then((r) => { setDraft(r); setSaved(r) })
     KobaService.DefaultRoot().then(setFallback).catch(() => {})
-    KobaService.LineTab().then((v) => { setLineTab(v); setSavedLineTab(v) })
+    KobaService.DockTab().then((v) => { setDockTab(v); setSavedDockTab(v) })
     KobaService.HideOnBlur().then((v) => { setHideOnBlur(v); setSavedHideOnBlur(v) })
     KobaService.SeparateSizes().then((v) => { setSeparateSizes(v); setSavedSeparateSizes(v) })
     KobaService.Activation().then((a) => { setActivation(a); setSavedActivation(a) })
@@ -174,7 +174,7 @@ export default function Settings() {
       })
       .catch(() => {})
     KobaService.FilesDirsFirst().then((v) => { setDirsFirst(v); setSavedDirsFirst(v) })
-    KobaService.LineRecentFirst().then((v) => { setRecentFirst(v); setSavedRecentFirst(v) })
+    KobaService.DockRecentFirst().then((v) => { setRecentFirst(v); setSavedRecentFirst(v) })
     KobaService.IconSize().then((s) => { setIconSize(s); setSavedIconSize(s) })
     KobaService.IconResolution().then((r) => { setResolution(r); setSavedResolution(r) })
     KobaService.IconResolutions().then((r) => setResolutions(r ?? []))
@@ -238,9 +238,9 @@ export default function Settings() {
   const save = useCallback(async () => {
     setBusy(true)
     try {
-      if (lineTab !== savedLineTab) {
-        await KobaService.SetLineTab(lineTab)
-        setSavedLineTab(lineTab)
+      if (dockTab !== savedDockTab) {
+        await KobaService.SetDockTab(dockTab)
+        setSavedDockTab(dockTab)
       }
       if (activation !== savedActivation) {
         const applied = await KobaService.SetActivation(activation)
@@ -266,7 +266,7 @@ export default function Settings() {
         setSavedDirsFirst(dirsFirst)
       }
       if (recentFirst !== savedRecentFirst) {
-        await KobaService.SetLineRecentFirst(recentFirst)
+        await KobaService.SetDockRecentFirst(recentFirst)
         setSavedRecentFirst(recentFirst)
       }
       if (iconSize !== savedIconSize) {
@@ -307,7 +307,7 @@ export default function Settings() {
     } finally {
       setBusy(false)
     }
-  }, [draft, saved, lineTab, savedLineTab, hideOnBlur, savedHideOnBlur,
+  }, [draft, saved, dockTab, savedDockTab, hideOnBlur, savedHideOnBlur,
       separateSizes, savedSeparateSizes,
       activation, savedActivation,
       sort, savedSort, dirsFirst, savedDirsFirst, recentFirst, savedRecentFirst,
@@ -325,7 +325,7 @@ export default function Settings() {
   const windowDirty =
     onTop !== savedOnTop ||
     transparent !== savedTransparent ||
-    lineTab !== savedLineTab ||
+    dockTab !== savedDockTab ||
     hideOnBlur !== savedHideOnBlur ||
     separateSizes !== savedSeparateSizes
   const directoryDirty = draft.trim() !== '' && draft !== saved
@@ -415,7 +415,7 @@ export default function Settings() {
                 thing is worth finding on <b>Files</b> long before it is on a row of
                 launchers.
               </p>
-              {SURFACES.filter((s) => s.value !== 'line' || lineTab).map((s) => (
+              {SURFACES.filter((s) => s.value !== 'dock' || dockTab).map((s) => (
                 <div key={s.value} className="sort-row">
                   <span className="sort-surface">{s.label}</span>
                   <div className="size-picker">
@@ -434,14 +434,14 @@ export default function Settings() {
                   </div>
                 </div>
               ))}
-              {lineTab && (
+              {dockTab && (
                 <>
                   <Toggle
                     id="setting-recentfirst"
                     checked={recentFirst}
                     onChange={(v) => { setRecentFirst(v); touch() }}
                   >
-                    Recently used first on Line
+                    Recently used first on Dock
                   </Toggle>
                   <p className="setting-help">
                     What you launch moves to the front of the strip, ahead of the order
@@ -460,7 +460,7 @@ export default function Settings() {
               </Toggle>
               <p className="setting-help">
                 Keeps folders at the top whatever the order is, the way Explorer does:
-                a folder is somewhere to go rather than something to open. Apps and Line
+                a folder is somewhere to go rather than something to open. Apps and Dock
                 are unaffected — their sub-directories are categories, over in the panel.
               </p>
               <p className="setting-note">
@@ -520,13 +520,13 @@ export default function Settings() {
             </section>
 
             <section className="setting">
-              <label>Line tab</label>
+              <label>Dock tab</label>
               <Toggle
-                id="setting-linetab"
-                checked={lineTab}
-                onChange={(v) => { setLineTab(v); touch() }}
+                id="setting-docktab"
+                checked={dockTab}
+                onChange={(v) => { setDockTab(v); touch() }}
               >
-                Show the Line tab
+                Show the Dock tab
               </Toggle>
               <p className="setting-help">
                 A third tab beside <b>Apps</b> and <b>Files</b>, showing the same
@@ -535,7 +535,7 @@ export default function Settings() {
                 are where shortcuts and files are organised.
               </p>
               <p className="setting-note">
-                There is no bottom bar in Line: <code>Ctrl+←/→</code> reaches the
+                There is no bottom bar in Dock: <code>Ctrl+←/→</code> reaches the
                 other tabs, and the hotkey or the tray hides the window.
               </p>
               <Toggle
@@ -546,7 +546,7 @@ export default function Settings() {
                 Hide when it loses focus
               </Toggle>
               <p className="setting-help">
-                The strip puts itself away the moment you click something else. Line
+                The strip puts itself away the moment you click something else. Dock
                 only — on Apps and Files the picker behind the <b>+</b>, the properties
                 sheet and a drag starting in Explorer all take the focus, and a window
                 that vanished for those would be unusable.
@@ -567,7 +567,7 @@ export default function Settings() {
                 get organised, and a window that changed shape every time you crossed
                 between them would be moving for no reason you asked for. On, each
                 keeps its own: a short wide grid of shortcuts, a tall file browser.
-                Line always has a width of its own, and its height is one row of icons.
+                Dock always has a width of its own, and its height is one row of icons.
               </p>
             </section>
           </>

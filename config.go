@@ -30,10 +30,10 @@ type Config struct {
 	Transparent bool `json:"transparent"`
 	// Hotkey is the global shortcut that shows/hides the launcher.
 	Hotkey string `json:"hotkey"`
-	// LineTab is whether the Line strip is offered as a tab of its own.
-	LineTab bool `json:"lineTab"`
+	// DockTab is whether the Dock strip is offered as a tab of its own.
+	DockTab bool `json:"dockTab"`
 	// HideOnBlur hides the launcher as soon as it stops being the focused
-	// window. It applies to the Line tab only — see SetHideOnBlur. Unlike
+	// window. It applies to the Dock tab only — see SetHideOnBlur. Unlike
 	// AlwaysOnTop and Transparent this defaults to *off*, so a plain bool says
 	// everything: absent and false mean the same thing.
 	HideOnBlur bool `json:"hideOnBlur"`
@@ -50,22 +50,22 @@ type Config struct {
 	// when it is on.
 	AppsSize  WindowSize `json:"appsSize"`
 	FilesSize WindowSize `json:"filesSize"`
-	LineWidth int        `json:"lineWidth"`
+	DockWidth int        `json:"dockWidth"`
 	// The order items are listed in, one per surface — see SortOrder. Unlike the
 	// window sizes these are never shared: the three surfaces are looked at for
 	// different reasons, and "what did I touch last" is a useful order on Files
 	// long before it is one on a row of launchers.
-	LineSort  string `json:"lineSort"`
+	DockSort  string `json:"dockSort"`
 	AppsSort  string `json:"appsSort"`
 	FilesSort string `json:"filesSort"`
 	// FilesDirsFirst keeps folders above files on the Files tab whatever the
 	// order is, the way Explorer does. On by default, so it is read through a
 	// pointer — see loadConfig.
 	FilesDirsFirst bool `json:"filesDirsFirst"`
-	// LineRecentFirst floats what has been launched to the front of the Line
-	// strip, ahead of LineSort. Only the *setting* is stored: the history it
+	// DockRecentFirst floats what has been launched to the front of the Dock
+	// strip, ahead of DockSort. Only the *setting* is stored: the history it
 	// works on is per process and never written down — see KobaService.markUsed.
-	LineRecentFirst bool `json:"lineRecentFirst"`
+	DockRecentFirst bool `json:"dockRecentFirst"`
 }
 
 // WindowSize is a remembered window geometry in device-independent pixels. A
@@ -75,7 +75,7 @@ type WindowSize struct {
 	Height int `json:"height"`
 }
 
-// The layouts the window size is remembered for. The Line strip is one, and
+// The layouts the window size is remembered for. The Dock strip is one, and
 // only its **width** is kept — its height is one row of icons, measured from
 // what is on screen, so a stored height would be a stale guess at something the
 // frontend recomputes anyway.
@@ -90,7 +90,7 @@ type WindowSize struct {
 const (
 	LayoutApps  = "apps"
 	LayoutFiles = "files"
-	LayoutLine  = "line"
+	LayoutDock  = "dock"
 )
 
 // windowSizeLimit is the largest geometry that will be stored, a guard against
@@ -114,7 +114,7 @@ func validWindowSize(size WindowSize) WindowSize {
 // the order lives in exactly one place instead of being passed in on every call.
 // Anything else (the category panel, the icon warm-up) sorts by name.
 const (
-	SurfaceLine  = "line"
+	SurfaceDock  = "dock"
 	SurfaceApps  = "apps"
 	SurfaceFiles = "files"
 )
@@ -158,10 +158,15 @@ func validActivation(mode string) string {
 	return ActivationDouble
 }
 
-// Line used to be a *mode* the Apps grid was put into, stored as
-// `"viewMode": "line"`. It is a tab of its own now, so the setting is the
-// boolean LineTab — but it means the same thing to whoever set it (they wanted
-// the strip), and this is the string that says they did.
+// The Dock tab was called **Line** — after its shape rather than its job —
+// until the name was changed to say what it is for. Everything it owns was
+// stored under a `line*` key, and those keys are still read when the `dock*`
+// one is absent, so renaming it does not silently reset anyone's launcher.
+//
+// Further back it was not a tab at all but a *mode* the Apps grid was put into,
+// stored as `"viewMode": "line"`. That still means the same thing to whoever
+// set it — they wanted the strip — so it is honoured too, and
+// legacyViewModeLine is the string that says so.
 const legacyViewModeLine = "line"
 
 // defaultHotkey is the global shortcut koba ships with.
@@ -371,7 +376,7 @@ func loadConfig() (Config, error) {
 		Transparent:    true,
 		Hotkey:         defaultHotkey,
 		Activation:     ActivationDouble,
-		LineSort:       SortName,
+		DockSort:       SortName,
 		AppsSort:       SortName,
 		FilesSort:      SortName,
 		FilesDirsFirst: true,
@@ -396,13 +401,25 @@ func loadConfig() (Config, error) {
 		Config
 		AlwaysOnTop *bool `json:"alwaysOnTop"`
 		Transparent *bool `json:"transparent"`
-		// LineTab defaults to off, so a plain bool would say enough — except
-		// that "absent" is what tells us to look at the setting it replaced.
-		LineTab  *bool  `json:"lineTab"`
-		ViewMode string `json:"viewMode"` // replaced by LineTab; see below
+		// DockTab defaults to off, so a plain bool would say enough — except
+		// that "absent" is what tells us to look at the settings it replaced.
+		DockTab  *bool  `json:"dockTab"`
+		ViewMode string `json:"viewMode"` // replaced by LineTab, then DockTab
 		// Folders-above-files defaults to on, so it needs the pointer for the
 		// same reason AlwaysOnTop does.
 		FilesDirsFirst *bool `json:"filesDirsFirst"`
+		// Off by default like DockTab, and absent has to be told from false for
+		// the same reason: it is what sends us to the line* spelling.
+		DockRecentFirst *bool `json:"dockRecentFirst"`
+		// What the Dock's four settings were stored under while the tab was
+		// called Line. Read only when the dock* key is absent — see
+		// legacyViewModeLine. The two that default to off take a pointer for
+		// exactly that reason: false and absent have to be told apart here even
+		// though they mean the same thing to the rest of the program.
+		LineTab         *bool  `json:"lineTab"`
+		LineSort        string `json:"lineSort"`
+		LineWidth       int    `json:"lineWidth"`
+		LineRecentFirst *bool  `json:"lineRecentFirst"`
 	}
 	if err := json.Unmarshal(data, &stored); err != nil {
 		return cfg, fmt.Errorf("parse %s: %w", path, err)
@@ -413,24 +430,36 @@ func loadConfig() (Config, error) {
 	cfg.IconSize = validIconSize(stored.IconSize)
 	cfg.IconResolution = validIconResolution(stored.IconResolution)
 	cfg.Hotkey = validHotkey(stored.Hotkey)
-	// A config written while Line was a view mode still asks for the strip, so
-	// honour it — but only when the setting that replaced it is absent, or
-	// switching Line off would be undone on every load.
-	if stored.LineTab != nil {
-		cfg.LineTab = *stored.LineTab
-	} else {
-		cfg.LineTab = stored.ViewMode == legacyViewModeLine
+	// A config written while the tab was called Line — or, further back, while
+	// it was a view mode — still asks for the strip, so honour it. Each older
+	// spelling is consulted only when everything newer is absent: reading one
+	// that is merely *present* would undo switching the Dock off on every load.
+	switch {
+	case stored.DockTab != nil:
+		cfg.DockTab = *stored.DockTab
+	case stored.LineTab != nil:
+		cfg.DockTab = *stored.LineTab
+	default:
+		cfg.DockTab = stored.ViewMode == legacyViewModeLine
 	}
 	cfg.HideOnBlur = stored.HideOnBlur
 	cfg.SeparateSizes = stored.SeparateSizes
 	cfg.Activation = validActivation(stored.Activation)
 	cfg.AppsSize = validWindowSize(stored.AppsSize)
 	cfg.FilesSize = validWindowSize(stored.FilesSize)
-	cfg.LineWidth = validWindowSize(WindowSize{Width: stored.LineWidth}).Width
-	cfg.LineSort = validSortOrder(stored.LineSort)
+	// The Dock's other three, each falling back to its line* spelling. An empty
+	// string and a zero width are "absent" for free; the boolean needs the
+	// pointer to say the same thing.
+	cfg.DockWidth = validWindowSize(WindowSize{Width: orDefault(stored.DockWidth, stored.LineWidth)}).Width
+	cfg.DockSort = validSortOrder(orDefault(stored.DockSort, stored.LineSort))
 	cfg.AppsSort = validSortOrder(stored.AppsSort)
 	cfg.FilesSort = validSortOrder(stored.FilesSort)
-	cfg.LineRecentFirst = stored.LineRecentFirst
+	switch {
+	case stored.DockRecentFirst != nil:
+		cfg.DockRecentFirst = *stored.DockRecentFirst
+	case stored.LineRecentFirst != nil:
+		cfg.DockRecentFirst = *stored.LineRecentFirst
+	}
 	if stored.FilesDirsFirst != nil {
 		cfg.FilesDirsFirst = *stored.FilesDirsFirst
 	}
@@ -441,6 +470,17 @@ func loadConfig() (Config, error) {
 		cfg.Transparent = *stored.Transparent
 	}
 	return cfg, nil
+}
+
+// orDefault returns value unless it is the zero one, in which case it returns
+// fallback. It is how a setting reads its own older spelling: for a string or a
+// number the zero value already means "the key was not there".
+func orDefault[T comparable](value, fallback T) T {
+	var zero T
+	if value == zero {
+		return fallback
+	}
+	return value
 }
 
 // saveConfig writes the configuration, creating the config directory as needed.

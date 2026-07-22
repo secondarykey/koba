@@ -53,11 +53,11 @@ type KobaService struct {
 	// onIconsChanged is the same for either icon setting. May be nil.
 	onIconsChanged func(size string)
 
-	// onLineTabChanged tells the launcher window that the Line tab has been
+	// onDockTabChanged tells the launcher window that the Dock tab has been
 	// switched on or off, so it can add or drop it. The window resizing that
 	// follows is the frontend's job, not main's: only the page can measure how
 	// tall one row of icons actually is. May be nil.
-	onLineTabChanged func(on bool)
+	onDockTabChanged func(on bool)
 
 	// onSeparateSizesChanged tells the launcher window that Apps and Files no
 	// longer share a remembered size, or do again, so it can re-apply. May be
@@ -85,26 +85,26 @@ type KobaService struct {
 	// so unlike the other handlers it reports an error.
 	onHotkeyChanged func(from, to string) error
 
-	mu             sync.Mutex
-	root           string     // working directory; changeable from Settings
-	iconSize       string     // grid icon size tier; changeable from Settings
-	iconResolution int        // extraction size in pixels; ditto
-	alwaysOnTop    bool       // launcher floats above other windows
-	transparent    bool       // desktop shows through the launcher's panel
-	hotkey         string     // global show/hide shortcut
-	lineTab        bool       // the Line strip is offered as a tab
-	hideOnBlur     bool       // the Line tab disappears when it loses focus
-	separateSizes  bool       // Files keeps a window size of its own
-	activation     string     // what opens an item: double or single click
-	appsSize       WindowSize // remembered geometry, per layout
-	filesSize      WindowSize
-	lineWidth      int
-	lineSort       string // listing order, per surface
-	appsSort       string
+	mu              sync.Mutex
+	root            string     // working directory; changeable from Settings
+	iconSize        string     // grid icon size tier; changeable from Settings
+	iconResolution  int        // extraction size in pixels; ditto
+	alwaysOnTop     bool       // launcher floats above other windows
+	transparent     bool       // desktop shows through the launcher's panel
+	hotkey          string     // global show/hide shortcut
+	dockTab         bool       // the Dock strip is offered as a tab
+	hideOnBlur      bool       // the Dock tab disappears when it loses focus
+	separateSizes   bool       // Files keeps a window size of its own
+	activation      string     // what opens an item: double or single click
+	appsSize        WindowSize // remembered geometry, per layout
+	filesSize       WindowSize
+	dockWidth       int
+	dockSort        string // listing order, per surface
+	appsSort        string
 	filesSort       string
 	filesDirsFirst  bool // folders above files on Files
-	lineRecentFirst bool // what has been launched leads the Line strip
-	// The use history behind lineRecentFirst: usedKey -> the value useSeq had
+	dockRecentFirst bool // what has been launched leads the Dock strip
+	// The use history behind dockRecentFirst: usedKey -> the value useSeq had
 	// when it was last launched, so a plain "greater is more recent" comparison
 	// orders them. It lives here and nowhere else — see markUsed.
 	used   map[string]int64
@@ -128,21 +128,21 @@ func NewKobaService(cfg Config) *KobaService {
 		alwaysOnTop:    cfg.AlwaysOnTop,
 		transparent:    cfg.Transparent,
 		hotkey:         validHotkey(cfg.Hotkey),
-		lineTab:        cfg.LineTab,
+		dockTab:        cfg.DockTab,
 		hideOnBlur:     cfg.HideOnBlur,
 		separateSizes:  cfg.SeparateSizes,
 		activation:     validActivation(cfg.Activation),
 		appsSize:       validWindowSize(cfg.AppsSize),
 		filesSize:      validWindowSize(cfg.FilesSize),
-		lineWidth:      validWindowSize(WindowSize{Width: cfg.LineWidth}).Width,
-		lineSort:       validSortOrder(cfg.LineSort),
+		dockWidth:      validWindowSize(WindowSize{Width: cfg.DockWidth}).Width,
+		dockSort:       validSortOrder(cfg.DockSort),
 		appsSort:       validSortOrder(cfg.AppsSort),
 		filesSort:      validSortOrder(cfg.FilesSort),
 		filesDirsFirst: cfg.FilesDirsFirst,
 		// Deliberately not loaded from anywhere: the use history starts empty
 		// every run, so the strip opens in its base order and drifts towards
 		// whatever this session turns out to be about.
-		lineRecentFirst: cfg.LineRecentFirst,
+		dockRecentFirst: cfg.DockRecentFirst,
 		used:            make(map[string]int64),
 		icons:           make(map[string]cachedIcon),
 	}
@@ -191,28 +191,28 @@ func (s *KobaService) SetTransparent(on bool) error {
 	return s.persist()
 }
 
-// LineTab reports whether the Line strip is offered as a tab. Line shows the
+// DockTab reports whether the Dock strip is offered as a tab. Dock shows the
 // same shortcuts Apps does, as one endless row instead of a grid; it is a third
 // tab rather than a mode Apps is put into, so Apps and Files keep their editing
 // layouts whether or not it is on.
-func (s *KobaService) LineTab() bool {
+func (s *KobaService) DockTab() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.lineTab
+	return s.dockTab
 }
 
-// SetLineTab adds or drops the Line tab and persists it.
-func (s *KobaService) SetLineTab(on bool) error {
+// SetDockTab adds or drops the Dock tab and persists it.
+func (s *KobaService) SetDockTab(on bool) error {
 	s.mu.Lock()
-	unchanged := s.lineTab == on
-	s.lineTab = on
+	unchanged := s.dockTab == on
+	s.dockTab = on
 	s.mu.Unlock()
 
 	if err := s.persist(); err != nil {
 		return err
 	}
-	if !unchanged && s.onLineTabChanged != nil {
-		s.onLineTabChanged(on)
+	if !unchanged && s.onDockTabChanged != nil {
+		s.onDockTabChanged(on)
 	}
 	return nil
 }
@@ -223,7 +223,7 @@ func (s *KobaService) SetLineTab(on bool) error {
 //
 // The window is *not* restored from Go at creation time. The frontend does it
 // on mount, because it is the only side that knows which layout is on screen,
-// and in Line mode it has to measure the height anyway. Doing half of it here
+// and in Dock mode it has to measure the height anyway. Doing half of it here
 // would mean two places deciding the same thing. The window starts hidden, so
 // the one resize this costs is never seen.
 func (s *KobaService) WindowSize(layout string) WindowSize {
@@ -234,13 +234,13 @@ func (s *KobaService) WindowSize(layout string) WindowSize {
 		return s.appsSize
 	case LayoutFiles:
 		return s.filesSize
-	case LayoutLine:
-		return WindowSize{Width: s.lineWidth}
+	case LayoutDock:
+		return WindowSize{Width: s.dockWidth}
 	}
 	return WindowSize{}
 }
 
-// SetWindowSize remembers the geometry for a layout. The Line strip keeps its
+// SetWindowSize remembers the geometry for a layout. The Dock strip keeps its
 // width only: its height is one row of icons and is measured from what is on
 // screen every time, so storing one would only preserve a stale guess.
 func (s *KobaService) SetWindowSize(layout string, width, height int) error {
@@ -252,8 +252,8 @@ func (s *KobaService) SetWindowSize(layout string, width, height int) error {
 		s.appsSize = size
 	case LayoutFiles:
 		s.filesSize = size
-	case LayoutLine:
-		s.lineWidth = size.Width
+	case LayoutDock:
+		s.dockWidth = size.Width
 	default:
 		s.mu.Unlock()
 		return fmt.Errorf("unknown layout %q", layout)
@@ -315,9 +315,9 @@ func (s *KobaService) SetSortOrder(surface, order string) (string, error) {
 	s.mu.Lock()
 	var unchanged bool
 	switch surface {
-	case SurfaceLine:
-		unchanged = s.lineSort == order
-		s.lineSort = order
+	case SurfaceDock:
+		unchanged = s.dockSort == order
+		s.dockSort = order
 	case SurfaceApps:
 		unchanged = s.appsSort == order
 		s.appsSort = order
@@ -344,7 +344,7 @@ func (s *KobaService) SetSortOrder(surface, order string) (string, error) {
 // go rather than something to open, and mixing the two into one date-ordered
 // list makes navigating harder than it makes finding easier.
 //
-// It is a Files setting only. Line and Apps list a category's shortcuts, and
+// It is a Files setting only. Dock and Apps list a category's shortcuts, and
 // the frontend has already dropped the sub-directories from those — they are
 // categories over in the panel, not grid items.
 func (s *KobaService) FilesDirsFirst() bool {
@@ -369,22 +369,22 @@ func (s *KobaService) SetFilesDirsFirst(on bool) error {
 	return nil
 }
 
-// LineRecentFirst reports whether the Line strip floats what has been launched
+// DockRecentFirst reports whether the Dock strip floats what has been launched
 // to the front. The **setting** is persisted like any other; what is not is the
 // history it works on — see markUsed.
-func (s *KobaService) LineRecentFirst() bool {
+func (s *KobaService) DockRecentFirst() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.lineRecentFirst
+	return s.dockRecentFirst
 }
 
-// SetLineRecentFirst turns "recently used first" on or off for the Line strip
+// SetDockRecentFirst turns "recently used first" on or off for the Dock strip
 // and persists it. Switching it on does not conjure a history: nothing has been
 // launched this run, so the strip stays in its base order until something is.
-func (s *KobaService) SetLineRecentFirst(on bool) error {
+func (s *KobaService) SetDockRecentFirst(on bool) error {
 	s.mu.Lock()
-	unchanged := s.lineRecentFirst == on
-	s.lineRecentFirst = on
+	unchanged := s.dockRecentFirst == on
+	s.dockRecentFirst = on
 	s.mu.Unlock()
 
 	if err := s.persist(); err != nil {
@@ -410,8 +410,8 @@ func (s *KobaService) sortFor(surface string) sortRule {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch surface {
-	case SurfaceLine:
-		return sortRule{order: s.lineSort, dirsFirst: true, recentFirst: s.lineRecentFirst}
+	case SurfaceDock:
+		return sortRule{order: s.dockSort, dirsFirst: true, recentFirst: s.dockRecentFirst}
 	case SurfaceApps:
 		return sortRule{order: s.appsSort, dirsFirst: true}
 	case SurfaceFiles:
@@ -431,7 +431,7 @@ func (s *KobaService) sortFor(surface string) sortRule {
 // is further from what the user wants than one that opens in its base order.
 // It also means there is nothing to prune, expire, or migrate.
 //
-// Everything opened is recorded, Files included, even though only Line consults
+// Everything opened is recorded, Files included, even though only Dock consults
 // it: the alternative is for Open to know which tab called it, and a few unread
 // entries cost less than that.
 func (s *KobaService) markUsed(path string) {
@@ -487,7 +487,7 @@ func (s *KobaService) HideOnBlur() bool {
 // It is read live by the window's lost-focus handler in main rather than
 // pushed to the frontend, so there is nothing to keep in sync. The handler
 // only tells the frontend when the setting is on; the frontend then applies
-// the other half of the rule — the **Line tab only**. Apps and Files are where
+// the other half of the rule — the **Dock tab only**. Apps and Files are where
 // the things that legitimately take focus live (the native app picker behind
 // the `+`, the properties sheet, a drag starting in Explorer), and a window
 // that vanished for those would be unusable rather than tidy.
@@ -662,19 +662,19 @@ func (s *KobaService) persist() error {
 		AlwaysOnTop:    s.alwaysOnTop,
 		Transparent:    s.transparent,
 		Hotkey:         s.hotkey,
-		LineTab:        s.lineTab,
+		DockTab:        s.dockTab,
 		HideOnBlur:     s.hideOnBlur,
 		SeparateSizes:  s.separateSizes,
 		Activation:     s.activation,
 		AppsSize:       s.appsSize,
 		FilesSize:      s.filesSize,
-		LineWidth:      s.lineWidth,
-		LineSort:       s.lineSort,
+		DockWidth:      s.dockWidth,
+		DockSort:       s.dockSort,
 		AppsSort:       s.appsSort,
 		FilesSort:      s.filesSort,
 		FilesDirsFirst: s.filesDirsFirst,
 		// The setting is stored; the history it acts on is not.
-		LineRecentFirst: s.lineRecentFirst,
+		DockRecentFirst: s.dockRecentFirst,
 	}
 	s.mu.Unlock()
 	return saveConfig(cfg)
@@ -824,7 +824,7 @@ func (s *KobaService) List(category string) ([]Entry, error) {
 }
 
 // ListDir returns the entries directly inside dir, ordered for the surface that
-// is about to show them (SurfaceLine, SurfaceApps or SurfaceFiles; anything
+// is about to show them (SurfaceDock, SurfaceApps or SurfaceFiles; anything
 // else, including "", takes the default name order — that is what the category
 // panel asks for). Naming the surface rather than passing an order keeps the
 // setting in one place: nothing has to be re-read by the frontend when it
