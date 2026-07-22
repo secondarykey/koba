@@ -5,6 +5,12 @@ import type { Entry } from '../bindings/koba'
 
 type DropResult = { added?: string[]; errors?: string[]; ranApp?: string }
 
+// The keys that drive the grid. Named as a set because two things key off it:
+// the movement itself, and the auto-opened category panel putting itself away —
+// and the second has to hold on the Dock, where the movement is handled
+// somewhere else entirely.
+const GRID_NAV_KEYS = ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'Home', 'End']
+
 // Number of items in the grid's first row = its current column count. Used so
 // Up/Down move by a whole row regardless of the responsive column count.
 function columnCount(grid: HTMLElement): number {
@@ -700,6 +706,7 @@ function App() {
     const steps = Math.trunc(wheelDelta.current / WHEEL_STEP)
     if (steps === 0) return
     wheelDelta.current -= steps * WHEEL_STEP
+    endCatDetour()
     stepDock(steps)
   }
 
@@ -923,6 +930,13 @@ function App() {
     // they extend the selection.
     if (e.ctrlKey || e.altKey || e.metaKey) return
 
+    // Back in the grid: put away a panel that only opened to cycle categories.
+    // It sits above the Dock's own arrow handling because that branch returns
+    // early — which is exactly why the strip used to keep the panel on screen
+    // while Apps put it away. Both surfaces answer to the same rule, so the
+    // rule belongs before either of them acts on the key.
+    if (GRID_NAV_KEYS.includes(e.key)) endCatDetour()
+
     // The Dock strip has no ends to stop at: it is one row repeated, so the
     // arrows just keep it moving and the list comes round again. In the tiled
     // grids the ends stay hard, since there a row above or below is what "past
@@ -945,11 +959,6 @@ function App() {
       default: return
     }
     e.preventDefault()
-    // Back in the grid: put away a panel that only opened to cycle categories.
-    if (catsAutoOpened.current) {
-      catsAutoOpened.current = false
-      setCatsOpen(false)
-    }
     if (next < 0 || next >= entries.length) return
     if (tab === 'Files' && e.shiftKey) selectRange(next)
     else selectOnly(entries[next], next)
@@ -990,6 +999,16 @@ function App() {
   // category it was there to show is already chosen. One the user opened, by
   // the pull-tab or by clicking a category, is theirs and stays put.
   const catsAutoOpened = useRef(false)
+
+  // Called wherever the user goes back to picking an icon. Everything that
+  // moves the grid has to say so — the arrows on either surface, and the wheel
+  // over the strip — since the detour is over the moment the icons move again,
+  // whichever gesture moved them.
+  const endCatDetour = () => {
+    if (!catsAutoOpened.current) return
+    catsAutoOpened.current = false
+    setCatsOpen(false)
+  }
 
   // Window-level keyboard shortcuts: Ctrl+Left/Right switch tab, and (on Dock
   // and Apps, which share a category) Ctrl+Up/Down cycle categories, opening

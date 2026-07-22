@@ -34,10 +34,14 @@ headless HTTP server (no native GUI).
   panel needs that row for a category. The selected category is scrolled into view on
   every change, the way the grid does it for its active item — the highlight is the
   only thing saying which category is current, and the panel scrolls. A panel that
-  `Ctrl+↑ / ↓` **opened itself** closes itself again on the next plain arrow in the
-  grid (`catsAutoOpened`): the detour is over, the category is chosen, and the panel is
-  covering the icons. One the user opened — the pull-tab, or clicking a category —
-  is theirs and stays. A category's grid shows only the
+  `Ctrl+↑ / ↓` **opened itself** closes itself again the next time the icons move
+  (`catsAutoOpened` / `endCatDetour`): the detour is over, the category is chosen, and
+  the panel is covering the icons. One the user opened — the pull-tab, or clicking a
+  category — is theirs and stays. Every gesture that moves the grid has to say so,
+  which is why the check sits on `GRID_NAV_KEYS` **before** the Dock's own arrow branch
+  rather than after the tiled grid's: that branch returns early, so a rule placed after
+  it held on Apps and silently did nothing on the strip. The wheel says so too — over
+  the strip it walks the icons, which is the same gesture by another input. A category's grid shows only the
   shortcuts (sub-dirs are categories, not grid items). `.lnk` extensions are hidden.
 - **The Dock tab** (`dockTab`, off by default). It was called **Line** — named after its
   shape rather than its job — and before that it was not a tab at all. `Launcher` was the
