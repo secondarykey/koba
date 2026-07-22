@@ -43,6 +43,10 @@ const LAUNCHER_MIN_HEIGHT = 176
 // drag emits a resize per frame, and each store is a config file write.
 const WINDOW_SIZE_SAVE_MS = 400
 
+// How long the window takes to grow or shrink into a new layout. Short: it is
+// the launcher getting out of its own way, not a thing to watch.
+const RESIZE_MS = 180
+
 // Wheel delta that moves the Line strip on by one item. About one notch of a
 // mouse wheel, so a trackpad's smaller deltas accumulate into the same step.
 const WHEEL_STEP = 50
@@ -405,6 +409,52 @@ function App() {
     return () => { window.clearTimeout(saveTimer.current); window.removeEventListener('resize', onResize) }
   }, [saveSize])
 
+  // Resizing the window is animated: switching mode changes the shape of the
+  // launcher, and a window that jumps from a panel to a strip reads as a new
+  // window rather than the same one changing. The tween is driven from here
+  // because there is nothing to hand the job to — a native window has no CSS
+  // transition, so each frame is its own SetSize.
+  //
+  // One call is kept in flight at a time; a frame that arrives while the last
+  // has not come back is dropped rather than queued, so a slow bridge makes the
+  // animation coarser instead of making it lag behind the pointer.
+  const resizeFrame = useRef(0)
+  const applySize = useCallback(async (
+    toWidth: number, toHeight: number, minHeight: number, animate: boolean,
+  ) => {
+    cancelAnimationFrame(resizeFrame.current)
+    const [fromWidth, fromHeight] = await Promise.all([Window.Width(), Window.Height()])
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    // The floor cannot be above the window at any point of the way, or the OS
+    // clamps the step: it comes down before the tween and goes back up after.
+    await Window.SetMinSize(LAUNCHER_MIN_WIDTH, Math.min(minHeight, fromHeight, toHeight))
+    if (!animate || reduced || (fromWidth === toWidth && fromHeight === toHeight)) {
+      await Window.SetSize(toWidth, toHeight)
+      await Window.SetMinSize(LAUNCHER_MIN_WIDTH, minHeight)
+      return
+    }
+
+    await new Promise<void>((done) => {
+      const start = performance.now()
+      let inFlight = false
+      const tick = (now: number) => {
+        const t = Math.min(1, (now - start) / RESIZE_MS)
+        if (t >= 1) { void Window.SetSize(toWidth, toHeight).then(() => done()); return }
+        if (!inFlight) {
+          inFlight = true
+          const eased = 1 - Math.pow(1 - t, 3)
+          const width = Math.round(fromWidth + (toWidth - fromWidth) * eased)
+          const height = Math.round(fromHeight + (toHeight - fromHeight) * eased)
+          void Window.SetSize(width, height).finally(() => { inFlight = false })
+        }
+        resizeFrame.current = requestAnimationFrame(tick)
+      }
+      resizeFrame.current = requestAnimationFrame(tick)
+    })
+    await Window.SetMinSize(LAUNCHER_MIN_WIDTH, minHeight)
+  }, [])
+
   // appliedLayout is the layout the window has actually been sized for, and it
   // is only set once the resize has gone through. Marking it up front looked
   // right and was not: switching tab reloads the listing, the new `entries`
@@ -448,18 +498,14 @@ function App() {
         targetHeight = Math.max(1, Math.round(row * scale))
         minHeight = targetHeight // the floor has to come down before the size can
       }
-      if (targetWidth === width && targetHeight === height) {
-        appliedLayout.current = layout // already right; nothing to do
-        return
-      }
-
-      await Window.SetMinSize(LAUNCHER_MIN_WIDTH, minHeight)
-      if (cancelled) return
-      await Window.SetSize(targetWidth, targetHeight)
-      appliedLayout.current = layout
+      // The first application is a restore, not a change: the window is being
+      // put back the size it was left at, so there is nothing to animate from.
+      const animate = appliedLayout.current !== null
+      await applySize(targetWidth, targetHeight, minHeight, animate)
+      if (!cancelled) appliedLayout.current = layout
     })()
-    return () => { cancelled = true }
-  }, [layout, oneRow, entries, flushSize])
+    return () => { cancelled = true; cancelAnimationFrame(resizeFrame.current) }
+  }, [layout, oneRow, entries, flushSize, applySize])
 
   // Keep the active item scrolled into view as it moves. Line mode does not
   // scroll — it slides the row under a fixed centre instead, below.

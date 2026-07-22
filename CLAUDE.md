@@ -96,6 +96,15 @@ headless HTTP server (no native GUI).
   showing `main.go`'s 1000×442. Restoring is **all** in the frontend, not split with
   `main`: only the page knows which layout is up, and it has to measure the strip in any
   case. The window starts hidden, so the resize this costs at startup is never seen.
+  The resize is **animated** (`applySize`, `RESIZE_MS`): switching mode changes the
+  launcher's shape, and a window that jumps from a panel to a strip reads as a *new*
+  window rather than the same one changing. A native window has no CSS transition, so
+  each frame is its own `SetSize`; one call is kept in flight at a time and a frame
+  arriving before the last returns is dropped, so a slow bridge coarsens the animation
+  instead of making it lag. The size floor comes down before the tween and goes back up
+  after — above the window at any point and the OS clamps the step. The **first**
+  application after mount does not animate: that one is a restore, with nothing to
+  animate from. `prefers-reduced-motion` snaps.
   Two things about the timing are load-bearing. `appliedLayout` is set **after** the
   resize goes through, not before: switching tab reloads the listing, the new `entries`
   re-runs the effect, and its cleanup cancels the apply still waiting on Go — marking it
