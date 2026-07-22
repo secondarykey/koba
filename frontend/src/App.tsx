@@ -43,6 +43,10 @@ const LAUNCHER_MIN_HEIGHT = 176
 // drag emits a resize per frame, and each store is a config file write.
 const WINDOW_SIZE_SAVE_MS = 400
 
+// Wheel delta that moves the Line strip on by one item. About one notch of a
+// mouse wheel, so a trackpad's smaller deltas accumulate into the same step.
+const WHEEL_STEP = 50
+
 // Window transition durations; must match the window-in/window-out keyframes in
 // style.css. The exit stays well under the backend's own hide fallback (500ms).
 const WINDOW_IN_MS = 220
@@ -447,11 +451,70 @@ function App() {
     return () => { cancelled = true }
   }, [layout, oneRow, entries, flushSize])
 
-  // Keep the active item scrolled into view as it moves.
+  // Keep the active item scrolled into view as it moves. Line mode does not
+  // scroll — it slides the row under a fixed centre instead, below.
   useEffect(() => {
+    if (oneRow) return
     const el = gridRef.current?.children[activeIndex] as HTMLElement | undefined
     el?.scrollIntoView({ block: 'nearest' })
-  }, [activeIndex, entries])
+  }, [oneRow, activeIndex, entries])
+
+  // --- Line mode: the active item is the centre --------------------------
+  //
+  // The strip does not scroll under a moving cursor; the cursor stays put and
+  // the row slides beneath it, so whatever is in the middle is what Enter (or
+  // a click) will run. The row is translated rather than scrolled: a scroller
+  // would need half-a-window of padding at each end for the first and last
+  // items to reach the centre, and percentage padding on a flex item resolves
+  // against the *parent's* width — which is 200px wider whenever the category
+  // panel is open, putting the centre 100px off.
+  const [lineOffset, setLineOffset] = useState(0)
+
+  // Rebuilt every render so the ResizeObserver below always calls a current
+  // version, without having to re-observe when the active item changes.
+  const centreLine = useRef(() => {})
+  centreLine.current = () => {
+    const row = gridRef.current
+    const wrap = row?.parentElement
+    const el = row?.children[activeIndex] as HTMLElement | undefined
+    if (!row || !wrap || !el) return
+    // offsetLeft is measured from the row (style.css makes it the offset
+    // parent in this mode); the row starts at the wrap's left padding, and
+    // clientWidth spans both paddings.
+    const padLeft = parseFloat(getComputedStyle(wrap).paddingLeft)
+    setLineOffset(Math.round(wrap.clientWidth / 2 - padLeft - el.offsetLeft - el.offsetWidth / 2))
+  }
+
+  useLayoutEffect(() => {
+    if (!oneRow) { setLineOffset(0); return }
+    centreLine.current()
+  }, [oneRow, activeIndex, entries, catsOpen])
+
+  // The centre moves with the window, and with the category panel sliding in
+  // and out beside the strip.
+  useEffect(() => {
+    const wrap = gridRef.current?.parentElement
+    if (!oneRow || !wrap) return
+    const observer = new ResizeObserver(() => centreLine.current())
+    observer.observe(wrap)
+    return () => observer.disconnect()
+  }, [oneRow, entries])
+
+  // The wheel walks the strip rather than scrolling it — with the row
+  // translated there is nothing to scroll, and a wheel that moved the icons
+  // without moving the selection would break the one rule of the mode. Deltas
+  // are accumulated so a trackpad's many small ones step once, like a notch.
+  const wheelDelta = useRef(0)
+  const onLineWheel = (e: React.WheelEvent) => {
+    if (entries.length === 0) return
+    wheelDelta.current += e.deltaY !== 0 ? e.deltaY : e.deltaX
+    const steps = Math.trunc(wheelDelta.current / WHEEL_STEP)
+    if (steps === 0) return
+    wheelDelta.current -= steps * WHEEL_STEP
+    const n = entries.length
+    const next = (((activeIndex + steps) % n) + n) % n
+    selectOnly(entries[next], next)
+  }
 
   // --- Files selection ----------------------------------------------------
   // Selection is a Files-only idea: on Apps the active item is the only notion
@@ -976,7 +1039,15 @@ function App() {
         <div className="empty">{emptyState()}</div>
       )}
       {!error && !loading && entries.length > 0 && (
-        <ul className="grid" tabIndex={0} ref={gridRef} onKeyDown={onGridKeyDown} aria-label="items">
+        <ul
+          className="grid"
+          tabIndex={0}
+          ref={gridRef}
+          onKeyDown={onGridKeyDown}
+          onWheel={oneRow ? onLineWheel : undefined}
+          style={oneRow ? { transform: `translateX(${lineOffset}px)` } : undefined}
+          aria-label="items"
+        >
           {entries.map((entry, i) => {
             const isApp = tab === 'Apps' && !entry.isDir
             const isFolder = tab === 'Files' && entry.isDir

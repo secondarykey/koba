@@ -47,6 +47,18 @@ headless HTTP server (no native GUI).
   shortcut is a setup job. `←`/`→` **wrap** in Line: one row means an end is the whole
   list rather than the edge of a grid, so continuing past it can only mean the other
   end. Tile keeps hard ends, where past-the-end would have meant another row.
+  **The cursor does not travel — the row does.** The active item is always in the
+  middle of the strip and everything slides under it, so what is centred is what
+  `Enter` (or a click) runs; the rest are dimmed and scaled down to say so. The row is
+  **translated, not scrolled**: a scroller would need half a window of padding at each
+  end for the first and last items to reach the centre, and percentage padding on a
+  flex item resolves against the *parent's* width — 200px wider whenever the category
+  panel is open, which would put the centre 100px off. The offset is measured in
+  `App.tsx` (`centreLine`), recomputed by a `ResizeObserver` since the middle moves
+  with the window and with the panel. The **wheel walks the strip** rather than
+  scrolling it, accumulating deltas so a trackpad steps like a notch: with the row
+  translated there is nothing to scroll, and icons that moved without the selection
+  would break the one rule of the mode.
   **Hide when it loses focus** (off by default) belongs to this mode: Go emits
   `koba:blur` from `WindowLostFocus` *only while the setting is on*, so nothing has to
   be kept in sync, and the frontend applies the rest — the **strip only**, and not
