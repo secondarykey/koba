@@ -25,6 +25,9 @@ const TABS: Tab[] = ['Apps', 'Files']
 // How Apps is laid out. Must match the constants in config.go.
 type ViewMode = 'tile' | 'line'
 
+// What opens an item with the mouse. Must match the constants in config.go.
+type Activation = 'double' | 'single'
+
 // The window sizes line mode has to put back, and the floor it has to lower.
 // They are main.go's MinWidth / minLauncherHeight / Height: the runtime's
 // SetMinSize takes both dimensions and there is no way to ask what they were,
@@ -68,6 +71,7 @@ function App() {
 
   // 'line' squashes Apps to a single row; Files stays tiled either way.
   const [viewMode, setViewMode] = useState<ViewMode>('tile')
+  const [activation, setActivation] = useState<Activation>('double')
 
   const [entries, setEntries] = useState<Entry[]>([]) // items shown in the main grid
   const [activeIndex, setActiveIndex] = useState<number>(0) // keyboard-focused item
@@ -210,6 +214,17 @@ function App() {
     }
     KobaService.ViewMode().then(apply).catch(() => {})
     const off = Events.On('koba:viewmodechanged', (ev: { data?: string }) => {
+      if (typeof ev.data === 'string' && ev.data) apply(ev.data)
+    })
+    return () => { off() }
+  }, [])
+
+  // Single or double click to open. Nothing but the grid's mouse handling
+  // depends on it, so there is no attribute for CSS and no reload.
+  useEffect(() => {
+    const apply = (mode: string) => setActivation(mode === 'single' ? 'single' : 'double')
+    KobaService.Activation().then(apply).catch(() => {})
+    const off = Events.On('koba:activationchanged', (ev: { data?: string }) => {
       if (typeof ev.data === 'string' && ev.data) apply(ev.data)
     })
     return () => { off() }
@@ -881,12 +896,23 @@ function App() {
                   // Ctrl-click toggles one item, Shift-click takes a range from
                   // the anchor, a plain click replaces the selection.
                   onClick={(e) => {
+                    const modified = e.ctrlKey || e.metaKey || e.shiftKey || e.altKey
                     if (tab === 'Files' && (e.ctrlKey || e.metaKey)) toggleSelect(entry, i)
                     else if (tab === 'Files' && e.shiftKey) selectRange(i)
                     else selectOnly(entry, i)
                     gridRef.current?.focus()
+                    // Single-click activation, when it is switched on. A
+                    // *modified* click is a selection gesture and never opens
+                    // anything; nor does a right-click, which fires contextmenu
+                    // rather than click, so the menu and the properties sheet
+                    // stay reachable in either mode.
+                    if (activation === 'single' && !modified && !renaming) activate(entry)
                   }}
-                  onDoubleClick={() => { if (!renaming) activate(entry) }}
+                  // In single mode the first of the two clicks has already
+                  // opened the item; acting again here would open it twice.
+                  onDoubleClick={() => {
+                    if (!renaming && activation === 'double') activate(entry)
+                  }}
                   onContextMenu={(e) => openItemMenu(e, entry, i)}
                   title={entry.path}
                   // Internal drag to move: onto a folder in Files, onto a

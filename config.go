@@ -37,6 +37,31 @@ type Config struct {
 	// AlwaysOnTop and Transparent this defaults to *off*, so a plain bool says
 	// everything: absent and false mean the same thing.
 	HideOnBlur bool `json:"hideOnBlur"`
+	// Activation is what opens an item with the mouse: ActivationDouble or
+	// ActivationSingle.
+	Activation string `json:"activation"`
+}
+
+// What opens an item with the mouse. Double is koba's own default — the grid
+// is also a place where things are selected, renamed and dragged, and a stray
+// click should not launch anything. Single is the Explorer option of the same
+// name, for people who keep Windows that way.
+//
+// Only an unmodified left click ever activates. Ctrl/Shift-click are selection
+// gestures and right-click opens the menu, so neither can open anything even in
+// single mode — that is what makes the setting usable at all.
+const (
+	ActivationDouble = "double"
+	ActivationSingle = "single"
+)
+
+// validActivation falls back to double for anything unrecognised, including
+// the empty string a config written before this setting existed will have.
+func validActivation(mode string) string {
+	if mode == ActivationSingle {
+		return ActivationSingle
+	}
+	return ActivationDouble
 }
 
 // How the Apps grid is laid out. Tile is what koba has always drawn: icons
@@ -267,6 +292,7 @@ func loadConfig() (Config, error) {
 		Transparent:    true,
 		Hotkey:         defaultHotkey,
 		ViewMode:       ViewModeTile,
+		Activation:     ActivationDouble,
 	}
 
 	path, err := configPath()
@@ -300,6 +326,7 @@ func loadConfig() (Config, error) {
 	cfg.Hotkey = validHotkey(stored.Hotkey)
 	cfg.ViewMode = validViewMode(stored.ViewMode)
 	cfg.HideOnBlur = stored.HideOnBlur
+	cfg.Activation = validActivation(stored.Activation)
 	if stored.AlwaysOnTop != nil {
 		cfg.AlwaysOnTop = *stored.AlwaysOnTop
 	}

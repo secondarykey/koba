@@ -17,6 +17,12 @@ const VIEW_MODES = [
   { value: 'line', label: 'Line', help: 'Apps becomes one row and the window shrinks to it.' },
 ]
 
+// Must match the activation modes in config.go.
+const ACTIVATIONS = [
+  { value: 'double', label: 'Double click' },
+  { value: 'single', label: 'Single click' },
+]
+
 type Pane = 'display' | 'hotkey' | 'directory'
 const PANES: { value: Pane; label: string }[] = [
   { value: 'display', label: 'Display' },
@@ -104,6 +110,8 @@ export default function Settings() {
   const [savedViewMode, setSavedViewMode] = useState('')
   const [hideOnBlur, setHideOnBlur] = useState(false)
   const [savedHideOnBlur, setSavedHideOnBlur] = useState(false)
+  const [activation, setActivation] = useState('')
+  const [savedActivation, setSavedActivation] = useState('')
   const [iconSize, setIconSize] = useState('')
   const [savedIconSize, setSavedIconSize] = useState('')
   const [resolution, setResolution] = useState(0)
@@ -125,6 +133,7 @@ export default function Settings() {
     KobaService.DefaultRoot().then(setFallback).catch(() => {})
     KobaService.ViewMode().then((m) => { setViewMode(m); setSavedViewMode(m) })
     KobaService.HideOnBlur().then((v) => { setHideOnBlur(v); setSavedHideOnBlur(v) })
+    KobaService.Activation().then((a) => { setActivation(a); setSavedActivation(a) })
     KobaService.IconSize().then((s) => { setIconSize(s); setSavedIconSize(s) })
     KobaService.IconResolution().then((r) => { setResolution(r); setSavedResolution(r) })
     KobaService.IconResolutions().then((r) => setResolutions(r ?? []))
@@ -193,6 +202,11 @@ export default function Settings() {
         setViewMode(applied)
         setSavedViewMode(applied)
       }
+      if (activation !== savedActivation) {
+        const applied = await KobaService.SetActivation(activation)
+        setActivation(applied)
+        setSavedActivation(applied)
+      }
       if (hideOnBlur !== savedHideOnBlur) {
         await KobaService.SetHideOnBlur(hideOnBlur)
         setSavedHideOnBlur(hideOnBlur)
@@ -236,6 +250,7 @@ export default function Settings() {
       setBusy(false)
     }
   }, [draft, saved, viewMode, savedViewMode, hideOnBlur, savedHideOnBlur,
+      activation, savedActivation,
       iconSize, savedIconSize,
       resolution, savedResolution,
       onTop, savedOnTop, transparent, savedTransparent, hotkey, hotkeyDirty])
@@ -243,6 +258,7 @@ export default function Settings() {
   const displayDirty =
     viewMode !== savedViewMode ||
     hideOnBlur !== savedHideOnBlur ||
+    activation !== savedActivation ||
     iconSize !== savedIconSize ||
     resolution !== savedResolution ||
     onTop !== savedOnTop ||
@@ -318,6 +334,32 @@ export default function Settings() {
                 only — in Tile the picker behind the <b>+</b>, the properties sheet and
                 a drag starting in Explorer all take the focus, and a window that
                 vanished for those would be unusable.
+              </p>
+            </section>
+
+            <section className="setting">
+              <label>Open an item with</label>
+              <p className="setting-help">
+                How the mouse launches an app or opens a file. <code>Enter</code> does it
+                from the keyboard either way.
+              </p>
+              <div className="size-picker">
+                {ACTIVATIONS.map((a) => (
+                  <button
+                    key={a.value}
+                    type="button"
+                    className={`size-option res-option${activation === a.value ? ' is-selected' : ''}`}
+                    aria-pressed={activation === a.value}
+                    onClick={() => { setActivation(a.value); touch() }}
+                  >
+                    {a.label}
+                  </button>
+                ))}
+              </div>
+              <p className="setting-note">
+                Only a plain left click opens anything. Right-click still opens the menu,
+                and Ctrl- or Shift-click still only selects, so nothing runs by accident
+                in single-click mode.
               </p>
             </section>
 

@@ -52,6 +52,10 @@ type KobaService struct {
 	// page can measure how tall one row of icons actually is. May be nil.
 	onViewModeChanged func(mode string)
 
+	// onActivationChanged tells the launcher window that single/double click
+	// has been switched. May be nil.
+	onActivationChanged func(mode string)
+
 	// onAlwaysOnTopChanged applies the window flag; only the backend can.
 	onAlwaysOnTopChanged func(on bool)
 
@@ -73,6 +77,7 @@ type KobaService struct {
 	hotkey         string            // global show/hide shortcut
 	viewMode       string            // how Apps is laid out: tile or line
 	hideOnBlur     bool              // Line strip disappears when it loses focus
+	activation     string            // what opens an item: double or single click
 	icons          map[string]string // "pixels|path" -> PNG data URL cache
 }
 
@@ -87,6 +92,7 @@ func NewKobaService(cfg Config) *KobaService {
 		hotkey:         validHotkey(cfg.Hotkey),
 		viewMode:       validViewMode(cfg.ViewMode),
 		hideOnBlur:     cfg.HideOnBlur,
+		activation:     validActivation(cfg.Activation),
 		icons:          make(map[string]string),
 	}
 }
@@ -158,6 +164,33 @@ func (s *KobaService) SetViewMode(mode string) (string, error) {
 	}
 	if !unchanged && s.onViewModeChanged != nil {
 		s.onViewModeChanged(mode)
+	}
+	return mode, nil
+}
+
+// Activation returns what opens an item with the mouse: double or single click.
+func (s *KobaService) Activation() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.activation
+}
+
+// SetActivation changes whether a single click opens an item and persists it.
+// Unrecognised names fall back to double for the same reason SetViewMode falls
+// back to tile: the frontend only knows the two.
+func (s *KobaService) SetActivation(mode string) (string, error) {
+	mode = validActivation(mode)
+
+	s.mu.Lock()
+	unchanged := s.activation == mode
+	s.activation = mode
+	s.mu.Unlock()
+
+	if err := s.persist(); err != nil {
+		return mode, err
+	}
+	if !unchanged && s.onActivationChanged != nil {
+		s.onActivationChanged(mode)
 	}
 	return mode, nil
 }
@@ -321,6 +354,7 @@ func (s *KobaService) persist() error {
 		Hotkey:         s.hotkey,
 		ViewMode:       s.viewMode,
 		HideOnBlur:     s.hideOnBlur,
+		Activation:     s.activation,
 	}
 	s.mu.Unlock()
 	return saveConfig(cfg)

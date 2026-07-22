@@ -201,6 +201,11 @@ func main() {
 		app.Event.Emit("koba:viewmodechanged", mode)
 	}
 
+	// Single or double click to open: purely how the grid reads a mouse event.
+	koba.onActivationChanged = func(mode string) {
+		app.Event.Emit("koba:activationchanged", mode)
+	}
+
 	// Always-on-top is a real window flag, so only the backend can move it.
 	koba.onAlwaysOnTopChanged = func(on bool) {
 		win.SetAlwaysOnTop(on)

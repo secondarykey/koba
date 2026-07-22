@@ -64,7 +64,13 @@ headless HTTP server (no native GUI).
   nothing can ask what they were.
 - **Files navigation.** Double-clicking a sub-directory descends into it; a breadcrumb
   trail navigates back up. Files open in their default app.
-- **Activation.** Double-click **or** keyboard `Enter` opens/launches. Launching a
+- **Activation.** Double-click **or** keyboard `Enter` opens/launches; **Settings can
+  make it a single click** (`activation`, default `double`). Whichever is chosen, only
+  an **unmodified left click** ever opens anything: right-click fires `contextmenu`
+  rather than `click`, and `Ctrl`/`Shift`-click are selection gestures, so the menu, the
+  properties sheet and multi-select all stay usable in single-click mode — that
+  exclusion is the setting's whole point. `onDoubleClick` is gated on the mode too, or
+  the second click of a double would open the item a second time. Launching a
   **app hides the window to the tray** afterwards (get out of the way); opening a
   **File keeps the window up**. The launch plays a short (~380 ms) confirmation effect
   first — the item pops with an expanding accent ring while the panel recedes — so the
@@ -144,7 +150,7 @@ headless HTTP server (no native GUI).
   completes a cut. Suppressed while a rename/modal is up.
 - **Settings.** The tray's **Settings...** opens a *second window* — framed and opaque,
   unlike the launcher — split into three panes: **Display** (view mode, hide-on-blur,
-  icon size, icon resolution, always-on-top, transparency), **Hotkey** (the global show/hide combination) and
+  activation, icon size, icon resolution, always-on-top, transparency), **Hotkey** (the global show/hide combination) and
   **Directory** (the working directory). It
   shares the frontend bundle and is selected by the `?window=settings` query. **One
   Save applies the whole window, every pane**, since a Save that committed only the
@@ -295,7 +301,7 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `List`, `ListDir`, `Open`,
   `IconSize`, `SetIconSize`, `IconResolution`, `SetIconResolution`, `IconResolutions`,
   `RecommendedIconResolution`, `AlwaysOnTop`, `SetAlwaysOnTop`, `Transparent`,
-  `SetTransparent`, `ViewMode`, `SetViewMode`, `HideOnBlur`, `SetHideOnBlur`, `Hotkey`, `DefaultHotkey`, `SetHotkey`, plus the Explorer/launch operations `Rename`, `Move`, `Copy`, `CreateFolder`,
+  `SetTransparent`, `ViewMode`, `SetViewMode`, `HideOnBlur`, `SetHideOnBlur`, `Activation`, `SetActivation`, `Hotkey`, `DefaultHotkey`, `SetHotkey`, plus the Explorer/launch operations `Rename`, `Move`, `Copy`, `CreateFolder`,
   `Delete`, `CopyToClipboard`, `CopyText`, `Properties`, `RunWith`, `AddShortcut`.
   `Move`, `Copy`, `Delete`
   and `CopyToClipboard` take **slices** (the Files grid is multi-select) and differ in
@@ -322,10 +328,10 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   mutex and every path is built from `rootDir()` rather than the field — reading
   `s.root` directly outside that accessor is a bug. `SetRoot` also empties the icon
   cache, since none of the cached paths are on screen any more.
-- `config.go` — the persisted `Config` (working directory, view mode, hide-on-blur, icon size tier,
+- `config.go` — the persisted `Config` (working directory, view mode, hide-on-blur, activation, icon size tier,
   icon resolution, always-on-top, transparency, global hotkey), stored as
   JSON under `os.UserConfigDir()/koba/config.json`, plus the `iconTierCSSPixels` and
-  `iconResolutions` tables, `recommendedIconResolution`, `validViewMode`, and
+  `iconResolutions` tables, `recommendedIconResolution`, `validViewMode`, `validActivation`, and
   `normalizeHotkey` / `validHotkey`.
   Loading is deliberately forgiving:
   a missing, unreadable, or malformed file yields the default root plus an error the
