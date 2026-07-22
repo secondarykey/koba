@@ -45,7 +45,9 @@ headless HTTP server (no native GUI).
   back to Tile) restores it. What is left in Line reaches the same places: `Ctrl+←/→`
   for the tabs (Files brings the bar back with it), the hotkey or the tray to hide, and
   the strip's own padding to drag the window; the `+` is hidden, since adding a
-  shortcut is a setup job. The **resize lives in the frontend** (`Window.SetSize` from
+  shortcut is a setup job. `←`/`→` **wrap** in Line: one row means an end is the whole
+  list rather than the edge of a grid, so continuing past it can only mean the other
+  end. Tile keeps hard ends, where past-the-end would have meant another row. The **resize lives in the frontend** (`Window.SetSize` from
   JS), not in `main`: only the page can measure how tall a row of the current icon tier
   is, and Go would need a second copy of `style.css`'s arithmetic. It measures the row
   itself rather than the scroller around it — `.grid-wrap` is stretched to the window,

@@ -587,10 +587,18 @@ function App() {
     if (e.ctrlKey || e.altKey || e.metaKey) return
 
     const cols = gridRef.current ? columnCount(gridRef.current) : 1
+    // The line strip wraps: it is one row, so an end is not the edge of a grid
+    // with somewhere else to go — it is the whole list, and continuing past it
+    // can only mean the other end. In tile mode the ends stay hard, since there
+    // a row above or below is what "past the end" would have meant.
+    const step = (delta: number) =>
+      oneRow
+        ? (activeIndex + delta + entries.length) % entries.length
+        : activeIndex + delta
     let next = activeIndex
     switch (e.key) {
-      case 'ArrowRight': next = activeIndex + 1; break
-      case 'ArrowLeft': next = activeIndex - 1; break
+      case 'ArrowRight': next = step(1); break
+      case 'ArrowLeft': next = step(-1); break
       case 'ArrowDown': next = activeIndex + cols; break
       case 'ArrowUp': next = activeIndex - cols; break
       case 'Home': next = 0; break
