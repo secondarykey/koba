@@ -266,11 +266,14 @@ headless HTTP server (no native GUI).
   so "copy full path" in Files then paste onto an editor opens that file; on Files it
   completes a cut. Suppressed while a rename/modal is up.
 - **Settings.** The tray's **Settings...** opens a *second window* — framed and opaque,
-  unlike the launcher — split into three panes: **Display** (the Line tab, hide-on-blur,
-  per-layout window sizes, activation, per-tab sort order and Line's recently-used-first,
-  icon size, icon resolution,
-  always-on-top, transparency), **Hotkey** (the global show/hide combination) and
-  **Directory** (the working directory). It
+  unlike the launcher — split into four panes, divided by what a setting is *about*
+  rather than by what it is stored next to: **Display** is the items — icon size, icon
+  resolution, the per-tab sort orders (with folders-first and Line's
+  recently-used-first) and what opens one — while **Window** is the frame around them —
+  always-on-top, transparency, the Line tab and hide-on-blur, and whether Apps and Files
+  are sized separately. **Hotkey** (the global show/hide combination) and **Directory**
+  (the working directory) are the other two. Display and Window were one pane until it
+  grew long enough that finding anything in it meant reading all of it. It
   shares the frontend bundle and is selected by the `?window=settings` query. **One
   Save applies the whole window, every pane**, since a Save that committed only the
   visible pane would quietly drop the edits on the others; the pane you are not looking
@@ -534,8 +537,8 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   selects `Settings.tsx`, anything else the launcher; the value is also written to
   `document.documentElement.dataset.window` so `style.css` (one stylesheet, both
   windows) can undo the launcher's transparent base for the opaque settings window.
-- `frontend/src/Settings.tsx` — the settings window: the Display/Hotkey/Directory pane
-  switch,
+- `frontend/src/Settings.tsx` — the settings window: the
+  Display/Window/Hotkey/Directory pane switch,
   and every setting held as a draft beside the value the backend is actually using, so
   Save can stay disabled until something really differs and switching panes applies
   nothing by itself. `hotkeyFromEvent` turns a keypress into koba's accelerator

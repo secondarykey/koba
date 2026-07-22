@@ -37,9 +37,15 @@ const SURFACES: { value: Surface; label: string }[] = [
 // moment before the real orders arrive.
 const SORT_DEFAULTS: Record<Surface, string> = { line: 'name', apps: 'name', files: 'name' }
 
-type Pane = 'display' | 'hotkey' | 'directory'
+// The panes, split by what a setting is *about* rather than by what it happens
+// to be stored next to. Display is the items — how they are drawn, ordered and
+// opened; Window is the frame around them — how it sits on screen, which tabs it
+// carries and what size it comes back at. The two were one pane until it grew
+// long enough that finding anything in it meant reading all of it.
+type Pane = 'display' | 'window' | 'hotkey' | 'directory'
 const PANES: { value: Pane; label: string }[] = [
   { value: 'display', label: 'Display' },
+  { value: 'window', label: 'Window' },
   { value: 'hotkey', label: 'Hotkey' },
   { value: 'directory', label: 'Directory' },
 ]
@@ -310,24 +316,26 @@ export default function Settings() {
       onTop, savedOnTop, transparent, savedTransparent, hotkey, hotkeyDirty])
 
   const displayDirty =
-    lineTab !== savedLineTab ||
-    hideOnBlur !== savedHideOnBlur ||
-    separateSizes !== savedSeparateSizes ||
-    activation !== savedActivation ||
+    iconSize !== savedIconSize ||
+    resolution !== savedResolution ||
     SURFACES.some((s) => sort[s.value] !== savedSort[s.value]) ||
     dirsFirst !== savedDirsFirst ||
     recentFirst !== savedRecentFirst ||
-    iconSize !== savedIconSize ||
-    resolution !== savedResolution ||
+    activation !== savedActivation
+  const windowDirty =
     onTop !== savedOnTop ||
-    transparent !== savedTransparent
+    transparent !== savedTransparent ||
+    lineTab !== savedLineTab ||
+    hideOnBlur !== savedHideOnBlur ||
+    separateSizes !== savedSeparateSizes
   const directoryDirty = draft.trim() !== '' && draft !== saved
   const paneDirty: Record<Pane, boolean> = {
     display: displayDirty,
+    window: windowDirty,
     hotkey: hotkeyDirty,
     directory: directoryDirty,
   }
-  const dirty = displayDirty || hotkeyDirty || directoryDirty
+  const dirty = displayDirty || windowDirty || hotkeyDirty || directoryDirty
 
   return (
     <div className="settings">
@@ -355,80 +363,47 @@ export default function Settings() {
         {pane === 'display' && (
           <>
             <section className="setting">
-              <label>Line tab</label>
-              <Toggle
-                id="setting-linetab"
-                checked={lineTab}
-                onChange={(v) => { setLineTab(v); touch() }}
-              >
-                Show the Line tab
-              </Toggle>
-              <p className="setting-help">
-                A third tab beside <b>Apps</b> and <b>Files</b>, showing the same
-                shortcuts Apps does as one endless row, with the window shrunk to
-                it. The launcher opens on it. Apps and Files are unaffected — they
-                are where shortcuts and files are organised.
-              </p>
-              <p className="setting-note">
-                There is no bottom bar in Line: <code>Ctrl+←/→</code> reaches the
-                other tabs, and the hotkey or the tray hides the window.
-              </p>
-              <Toggle
-                id="setting-hideonblur"
-                checked={hideOnBlur}
-                onChange={(v) => { setHideOnBlur(v); touch() }}
-              >
-                Hide when it loses focus
-              </Toggle>
-              <p className="setting-help">
-                The strip puts itself away the moment you click something else. Line
-                only — on Apps and Files the picker behind the <b>+</b>, the properties
-                sheet and a drag starting in Explorer all take the focus, and a window
-                that vanished for those would be unusable.
-              </p>
+              <label>Icon size</label>
+              <p className="setting-help">How large each item is drawn in the grid.</p>
+              <div className="size-picker">
+                {ICON_SIZES.map((s) => (
+                  <button
+                    key={s.value}
+                    type="button"
+                    className={`size-option${iconSize === s.value ? ' is-selected' : ''}`}
+                    aria-pressed={iconSize === s.value}
+                    onClick={() => chooseIconSize(s.value)}
+                  >
+                    {/* A square the size of the real icon, so the choice is not blind. */}
+                    <span className="size-swatch" style={{ width: s.px / 2, height: s.px / 2 }} />
+                    <span>{s.label}</span>
+                  </button>
+                ))}
+              </div>
             </section>
 
             <section className="setting">
-              <label>Window size</label>
-              <Toggle
-                id="setting-separatesizes"
-                checked={separateSizes}
-                onChange={(v) => { setSeparateSizes(v); touch() }}
-              >
-                Size Apps and Files separately
-              </Toggle>
+              <label>Icon resolution</label>
               <p className="setting-help">
-                Off, the two share one remembered size — they are both where things
-                get organised, and a window that changed shape every time you crossed
-                between them would be moving for no reason you asked for. On, each
-                keeps its own: a short wide grid of shortcuts, a tall file browser.
-                Line always has a width of its own, and its height is one row of icons.
-              </p>
-            </section>
-
-            <section className="setting">
-              <label>Open an item with</label>
-              <p className="setting-help">
-                How the mouse launches an app or opens a file. <code>Enter</code> does it
-                from the keyboard either way.
+                The size icons are read from Windows at. These four are the sizes Windows
+                actually stores artwork at, so they are the whole choice.
               </p>
               <div className="size-picker">
-                {ACTIVATIONS.map((a) => (
+                {resolutions.map((px) => (
                   <button
-                    key={a.value}
+                    key={px}
                     type="button"
-                    className={`size-option res-option${activation === a.value ? ' is-selected' : ''}`}
-                    aria-pressed={activation === a.value}
-                    onClick={() => { setActivation(a.value); touch() }}
+                    className={`size-option res-option${resolution === px ? ' is-selected' : ''}`}
+                    aria-pressed={resolution === px}
+                    onClick={() => { setResolution(px); touch() }}
                   >
-                    {a.label}
+                    {px}px
                   </button>
                 ))}
               </div>
               <p className="setting-note">
-                Only a plain left click opens anything. Right-click still opens the menu,
-                and Ctrl- or Shift-click still only selects, so nothing runs by accident
-                in single-click mode.
+                If you keep a lot of items and startup feels slow, a smaller resolution may
+                speed it up.
               </p>
             </section>
 
@@ -494,52 +469,37 @@ export default function Settings() {
             </section>
 
             <section className="setting">
-              <label>Icon size</label>
-              <p className="setting-help">How large each item is drawn in the grid.</p>
-              <div className="size-picker">
-                {ICON_SIZES.map((s) => (
-                  <button
-                    key={s.value}
-                    type="button"
-                    className={`size-option${iconSize === s.value ? ' is-selected' : ''}`}
-                    aria-pressed={iconSize === s.value}
-                    onClick={() => chooseIconSize(s.value)}
-                  >
-                    {/* A square the size of the real icon, so the choice is not blind. */}
-                    <span className="size-swatch" style={{ width: s.px / 2, height: s.px / 2 }} />
-                    <span>{s.label}</span>
-                  </button>
-                ))}
-              </div>
-            </section>
-
-            <section className="setting">
-              <label>Icon resolution</label>
+              <label>Open an item with</label>
               <p className="setting-help">
-                The size icons are read from Windows at. These four are the sizes Windows
-                actually stores artwork at, so they are the whole choice.
+                How the mouse launches an app or opens a file. <code>Enter</code> does it
+                from the keyboard either way.
               </p>
               <div className="size-picker">
-                {resolutions.map((px) => (
+                {ACTIVATIONS.map((a) => (
                   <button
-                    key={px}
+                    key={a.value}
                     type="button"
-                    className={`size-option res-option${resolution === px ? ' is-selected' : ''}`}
-                    aria-pressed={resolution === px}
-                    onClick={() => { setResolution(px); touch() }}
+                    className={`size-option res-option${activation === a.value ? ' is-selected' : ''}`}
+                    aria-pressed={activation === a.value}
+                    onClick={() => { setActivation(a.value); touch() }}
                   >
-                    {px}px
+                    {a.label}
                   </button>
                 ))}
               </div>
               <p className="setting-note">
-                If you keep a lot of items and startup feels slow, a smaller resolution may
-                speed it up.
+                Only a plain left click opens anything. Right-click still opens the menu,
+                and Ctrl- or Shift-click still only selects, so nothing runs by accident
+                in single-click mode.
               </p>
             </section>
+          </>
+        )}
 
+        {pane === 'window' && (
+          <>
             <section className="setting">
-              <label>Window</label>
+              <label>On screen</label>
               <Toggle id="setting-ontop" checked={onTop} onChange={(v) => { setOnTop(v); touch() }}>
                 Always on top
               </Toggle>
@@ -556,6 +516,58 @@ export default function Settings() {
               </Toggle>
               <p className="setting-help">
                 Lets the desktop show through the launcher's panel.
+              </p>
+            </section>
+
+            <section className="setting">
+              <label>Line tab</label>
+              <Toggle
+                id="setting-linetab"
+                checked={lineTab}
+                onChange={(v) => { setLineTab(v); touch() }}
+              >
+                Show the Line tab
+              </Toggle>
+              <p className="setting-help">
+                A third tab beside <b>Apps</b> and <b>Files</b>, showing the same
+                shortcuts Apps does as one endless row, with the window shrunk to
+                it. The launcher opens on it. Apps and Files are unaffected — they
+                are where shortcuts and files are organised.
+              </p>
+              <p className="setting-note">
+                There is no bottom bar in Line: <code>Ctrl+←/→</code> reaches the
+                other tabs, and the hotkey or the tray hides the window.
+              </p>
+              <Toggle
+                id="setting-hideonblur"
+                checked={hideOnBlur}
+                onChange={(v) => { setHideOnBlur(v); touch() }}
+              >
+                Hide when it loses focus
+              </Toggle>
+              <p className="setting-help">
+                The strip puts itself away the moment you click something else. Line
+                only — on Apps and Files the picker behind the <b>+</b>, the properties
+                sheet and a drag starting in Explorer all take the focus, and a window
+                that vanished for those would be unusable.
+              </p>
+            </section>
+
+            <section className="setting">
+              <label>Window size</label>
+              <Toggle
+                id="setting-separatesizes"
+                checked={separateSizes}
+                onChange={(v) => { setSeparateSizes(v); touch() }}
+              >
+                Size Apps and Files separately
+              </Toggle>
+              <p className="setting-help">
+                Off, the two share one remembered size — they are both where things
+                get organised, and a window that changed shape every time you crossed
+                between them would be moving for no reason you asked for. On, each
+                keeps its own: a short wide grid of shortcuts, a tall file browser.
+                Line always has a width of its own, and its height is one row of icons.
               </p>
             </section>
           </>
