@@ -101,9 +101,15 @@ type KobaService struct {
 	lineWidth      int
 	lineSort       string // listing order, per surface
 	appsSort       string
-	filesSort      string
-	filesDirsFirst bool                  // folders above files on Files
-	icons          map[string]cachedIcon // iconKey -> extracted artwork
+	filesSort       string
+	filesDirsFirst  bool // folders above files on Files
+	lineRecentFirst bool // what has been launched leads the Line strip
+	// The use history behind lineRecentFirst: usedKey -> the value useSeq had
+	// when it was last launched, so a plain "greater is more recent" comparison
+	// orders them. It lives here and nowhere else — see markUsed.
+	used   map[string]int64
+	useSeq int64
+	icons  map[string]cachedIcon // iconKey -> extracted artwork
 }
 
 // cachedIcon is one extraction, kept with the stamp of the file it was taken
@@ -133,7 +139,12 @@ func NewKobaService(cfg Config) *KobaService {
 		appsSort:       validSortOrder(cfg.AppsSort),
 		filesSort:      validSortOrder(cfg.FilesSort),
 		filesDirsFirst: cfg.FilesDirsFirst,
-		icons:          make(map[string]cachedIcon),
+		// Deliberately not loaded from anywhere: the use history starts empty
+		// every run, so the strip opens in its base order and drifts towards
+		// whatever this session turns out to be about.
+		lineRecentFirst: cfg.LineRecentFirst,
+		used:            make(map[string]int64),
+		icons:           make(map[string]cachedIcon),
 	}
 }
 
@@ -289,8 +300,7 @@ func (s *KobaService) SetActivation(mode string) (string, error) {
 // touch last" is a useful order on Files long before it is one on a row of
 // launchers.
 func (s *KobaService) SortOrder(surface string) string {
-	order, _ := s.sortFor(surface)
-	return order
+	return s.sortFor(surface).order
 }
 
 // SetSortOrder changes a surface's listing order and persists it. Unrecognised
@@ -359,21 +369,103 @@ func (s *KobaService) SetFilesDirsFirst(on bool) error {
 	return nil
 }
 
-// sortFor resolves a surface to the order it lists in and whether folders are
-// held above files.
-func (s *KobaService) sortFor(surface string) (string, bool) {
+// LineRecentFirst reports whether the Line strip floats what has been launched
+// to the front. The **setting** is persisted like any other; what is not is the
+// history it works on — see markUsed.
+func (s *KobaService) LineRecentFirst() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lineRecentFirst
+}
+
+// SetLineRecentFirst turns "recently used first" on or off for the Line strip
+// and persists it. Switching it on does not conjure a history: nothing has been
+// launched this run, so the strip stays in its base order until something is.
+func (s *KobaService) SetLineRecentFirst(on bool) error {
+	s.mu.Lock()
+	unchanged := s.lineRecentFirst == on
+	s.lineRecentFirst = on
+	s.mu.Unlock()
+
+	if err := s.persist(); err != nil {
+		return err
+	}
+	if !unchanged {
+		s.notifySortChanged()
+	}
+	return nil
+}
+
+// sortRule is how one surface orders a listing: the base order, whether folders
+// are held above files, and whether what has been used is floated in front of
+// all of it.
+type sortRule struct {
+	order       string
+	dirsFirst   bool
+	recentFirst bool
+}
+
+// sortFor resolves a surface to the rule it lists by.
+func (s *KobaService) sortFor(surface string) sortRule {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch surface {
 	case SurfaceLine:
-		return s.lineSort, true
+		return sortRule{order: s.lineSort, dirsFirst: true, recentFirst: s.lineRecentFirst}
 	case SurfaceApps:
-		return s.appsSort, true
+		return sortRule{order: s.appsSort, dirsFirst: true}
 	case SurfaceFiles:
-		return s.filesSort, s.filesDirsFirst
+		return sortRule{order: s.filesSort, dirsFirst: s.filesDirsFirst}
 	}
 	// The category panel and warm(): neither is a surface the user sorts.
-	return SortName, true
+	return sortRule{order: SortName, dirsFirst: true}
+}
+
+// markUsed records that path has just been launched, so a strip set to
+// recently-used-first can float it to the front.
+//
+// The history is **per process and never written down**. That is the point of
+// it rather than a shortcut: the strip is meant to drift towards what this
+// session is about, and a stored order would instead hand every new session the
+// arrangement of the last one — a launcher that opens showing yesterday's work
+// is further from what the user wants than one that opens in its base order.
+// It also means there is nothing to prune, expire, or migrate.
+//
+// Everything opened is recorded, Files included, even though only Line consults
+// it: the alternative is for Open to know which tab called it, and a few unread
+// entries cost less than that.
+func (s *KobaService) markUsed(path string) {
+	key := usedKey(path)
+	if key == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.useSeq++
+	s.used[key] = s.useSeq
+}
+
+// usedRanks copies the use history for one sort. A copy, rather than a lookup
+// per comparison: the comparator runs O(n log n) times and each lookup would
+// otherwise take the service mutex.
+func (s *KobaService) usedRanks() map[string]int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ranks := make(map[string]int64, len(s.used))
+	for path, seq := range s.used {
+		ranks[path] = seq
+	}
+	return ranks
+}
+
+// usedKey is how a path is filed in the use history: cleaned and lowercased,
+// the way forget compares paths, so a launch and a listing agree on Windows'
+// case-insensitive file names.
+func usedKey(path string) string {
+	if path == "" {
+		return ""
+	}
+	return strings.ToLower(filepath.Clean(path))
 }
 
 func (s *KobaService) notifySortChanged() {
@@ -581,6 +673,8 @@ func (s *KobaService) persist() error {
 		AppsSort:       s.appsSort,
 		FilesSort:      s.filesSort,
 		FilesDirsFirst: s.filesDirsFirst,
+		// The setting is stored; the history it acts on is not.
+		LineRecentFirst: s.lineRecentFirst,
 	}
 	s.mu.Unlock()
 	return saveConfig(cfg)
@@ -686,8 +780,11 @@ func (s *KobaService) SetRoot(path string) (string, error) {
 	unchanged := pathsEqual(s.root, abs)
 	s.root = abs
 	// Icons are cached by path, and the paths under the old root are gone from
-	// the UI — drop the lot rather than let a stale tree accumulate.
+	// the UI — drop the lot rather than let a stale tree accumulate. The use
+	// history goes with them for the same reason: none of what was launched is
+	// in the launcher any more.
 	s.icons = make(map[string]cachedIcon)
+	s.used = make(map[string]int64)
 	s.mu.Unlock()
 
 	if err := s.persist(); err != nil {
@@ -762,16 +859,29 @@ func (s *KobaService) listDir(dir, surface string) ([]Entry, error) {
 		})
 	}
 
-	order, dirsFirst := s.sortFor(surface)
+	rule := s.sortFor(surface)
+	var ranks map[string]int64
+	if rule.recentFirst {
+		ranks = s.usedRanks()
+	}
 	sort.Slice(entries, func(i, j int) bool {
-		if dirsFirst && entries[i].IsDir != entries[j].IsDir {
+		if rule.dirsFirst && entries[i].IsDir != entries[j].IsDir {
 			return entries[i].IsDir // directories first
+		}
+		// What has been launched this run leads, most recent first; everything
+		// else keeps the base order behind it. Never launched ranks 0, so the
+		// untouched items simply stay where they were.
+		if ranks != nil {
+			ri, rj := ranks[usedKey(entries[i].Path)], ranks[usedKey(entries[j].Path)]
+			if ri != rj {
+				return ri > rj
+			}
 		}
 		// Newest first: the reason to ask for this order is to find what you
 		// were last working on. Two files written in the same millisecond — a
 		// whole tree unpacked at once — fall through to the name, so the list
 		// still has one fixed order rather than whatever ReadDir handed back.
-		if order == SortModified && entries[i].ModTime != entries[j].ModTime {
+		if rule.order == SortModified && entries[i].ModTime != entries[j].ModTime {
 			return entries[i].ModTime > entries[j].ModTime
 		}
 		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
@@ -876,6 +986,9 @@ func (s *KobaService) Open(path string) error {
 	if err := openPath(path); err != nil {
 		return fmt.Errorf("open %s: %w", path, err)
 	}
+	// Only what actually opened counts as used: a shortcut whose target has been
+	// uninstalled should not climb to the front of the strip for failing.
+	s.markUsed(path)
 	return nil
 }
 
@@ -1131,6 +1244,10 @@ func (s *KobaService) RunWith(programPath string, argPaths []string) error {
 	if err := runWith(programPath, argPaths); err != nil {
 		return fmt.Errorf("run %s: %w", filepath.Base(programPath), err)
 	}
+	// Running an app against dropped or pasted files is using it, the same as
+	// launching it on its own. The arguments are not: they are external files,
+	// and nothing in the strip lists them.
+	s.markUsed(programPath)
 	return nil
 }
 
@@ -1253,13 +1370,15 @@ func iconStamp(entry fs.DirEntry) string {
 	return fmt.Sprintf("%d:%d", info.ModTime().UnixNano(), info.Size())
 }
 
-// forget drops the cached artwork for paths that are about to stop existing —
-// renamed, moved or deleted. Nothing would ask for them again, but the entries
-// would sit in the map for the life of the process, and a path that came back
-// (a name reused) would be answered from a stale entry.
+// forget drops the cached artwork — and the use history — for paths that are
+// about to stop existing: renamed, moved or deleted. Nothing would ask for them
+// again, but the entries would sit in the maps for the life of the process, and
+// a path that came back (a name reused) would be answered from a stale entry.
+// For the history that is not just untidy: a new shortcut given a name that was
+// launched an hour ago would open the strip already at the front.
 //
 // Directories take their contents with them, so anything *under* a path goes
-// too. That means walking the map, which is why this is called once per
+// too. That means walking the maps, which is why this is called once per
 // operation rather than once per file.
 func (s *KobaService) forget(paths ...string) {
 	if len(paths) == 0 {
@@ -1267,11 +1386,19 @@ func (s *KobaService) forget(paths ...string) {
 	}
 	gone := make([]string, 0, len(paths))
 	for _, path := range paths {
-		gone = append(gone, strings.ToLower(filepath.Clean(path)))
+		gone = append(gone, usedKey(path))
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for used := range s.used {
+		for _, path := range gone {
+			if isSubPath(path, used) {
+				delete(s.used, used)
+				break
+			}
+		}
+	}
 	for key := range s.icons {
 		sep := strings.IndexByte(key, '|')
 		if sep < 0 {

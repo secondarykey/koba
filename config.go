@@ -62,6 +62,10 @@ type Config struct {
 	// order is, the way Explorer does. On by default, so it is read through a
 	// pointer — see loadConfig.
 	FilesDirsFirst bool `json:"filesDirsFirst"`
+	// LineRecentFirst floats what has been launched to the front of the Line
+	// strip, ahead of LineSort. Only the *setting* is stored: the history it
+	// works on is per process and never written down — see KobaService.markUsed.
+	LineRecentFirst bool `json:"lineRecentFirst"`
 }
 
 // WindowSize is a remembered window geometry in device-independent pixels. A
@@ -426,6 +430,7 @@ func loadConfig() (Config, error) {
 	cfg.LineSort = validSortOrder(stored.LineSort)
 	cfg.AppsSort = validSortOrder(stored.AppsSort)
 	cfg.FilesSort = validSortOrder(stored.FilesSort)
+	cfg.LineRecentFirst = stored.LineRecentFirst
 	if stored.FilesDirsFirst != nil {
 		cfg.FilesDirsFirst = *stored.FilesDirsFirst
 	}

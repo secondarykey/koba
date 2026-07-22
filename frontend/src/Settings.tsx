@@ -134,6 +134,8 @@ export default function Settings() {
   const [savedSort, setSavedSort] = useState<Record<Surface, string>>(SORT_DEFAULTS)
   const [dirsFirst, setDirsFirst] = useState(true)
   const [savedDirsFirst, setSavedDirsFirst] = useState(true)
+  const [recentFirst, setRecentFirst] = useState(false)
+  const [savedRecentFirst, setSavedRecentFirst] = useState(false)
   const [iconSize, setIconSize] = useState('')
   const [savedIconSize, setSavedIconSize] = useState('')
   const [resolution, setResolution] = useState(0)
@@ -166,6 +168,7 @@ export default function Settings() {
       })
       .catch(() => {})
     KobaService.FilesDirsFirst().then((v) => { setDirsFirst(v); setSavedDirsFirst(v) })
+    KobaService.LineRecentFirst().then((v) => { setRecentFirst(v); setSavedRecentFirst(v) })
     KobaService.IconSize().then((s) => { setIconSize(s); setSavedIconSize(s) })
     KobaService.IconResolution().then((r) => { setResolution(r); setSavedResolution(r) })
     KobaService.IconResolutions().then((r) => setResolutions(r ?? []))
@@ -256,6 +259,10 @@ export default function Settings() {
         await KobaService.SetFilesDirsFirst(dirsFirst)
         setSavedDirsFirst(dirsFirst)
       }
+      if (recentFirst !== savedRecentFirst) {
+        await KobaService.SetLineRecentFirst(recentFirst)
+        setSavedRecentFirst(recentFirst)
+      }
       if (iconSize !== savedIconSize) {
         const applied = await KobaService.SetIconSize(iconSize)
         setIconSize(applied)
@@ -297,7 +304,7 @@ export default function Settings() {
   }, [draft, saved, lineTab, savedLineTab, hideOnBlur, savedHideOnBlur,
       separateSizes, savedSeparateSizes,
       activation, savedActivation,
-      sort, savedSort, dirsFirst, savedDirsFirst,
+      sort, savedSort, dirsFirst, savedDirsFirst, recentFirst, savedRecentFirst,
       iconSize, savedIconSize,
       resolution, savedResolution,
       onTop, savedOnTop, transparent, savedTransparent, hotkey, hotkeyDirty])
@@ -309,6 +316,7 @@ export default function Settings() {
     activation !== savedActivation ||
     SURFACES.some((s) => sort[s.value] !== savedSort[s.value]) ||
     dirsFirst !== savedDirsFirst ||
+    recentFirst !== savedRecentFirst ||
     iconSize !== savedIconSize ||
     resolution !== savedResolution ||
     onTop !== savedOnTop ||
@@ -451,6 +459,23 @@ export default function Settings() {
                   </div>
                 </div>
               ))}
+              {lineTab && (
+                <>
+                  <Toggle
+                    id="setting-recentfirst"
+                    checked={recentFirst}
+                    onChange={(v) => { setRecentFirst(v); touch() }}
+                  >
+                    Recently used first on Line
+                  </Toggle>
+                  <p className="setting-help">
+                    What you launch moves to the front of the strip, ahead of the order
+                    above. It is <b>not remembered between runs</b>: koba starts each
+                    session in its plain order and drifts towards whatever that session
+                    turns out to be about, rather than opening on yesterday's work.
+                  </p>
+                </>
+              )}
               <Toggle
                 id="setting-dirsfirst"
                 checked={dirsFirst}

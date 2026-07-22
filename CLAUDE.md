@@ -164,6 +164,22 @@ headless HTTP server (no native GUI).
   an unreadable entry stamps 0 and sorts last rather than dropping out of the listing.
   Equal times fall through to the name, so a tree unpacked in one go still has a fixed
   order instead of whatever `ReadDir` returned.
+- **Recently used first**, on **Line only** (`lineRecentFirst`, off by default). What has
+  been launched leads the strip, most recent first, with the base order carrying on
+  behind it — it sits *ahead of* `lineSort` rather than replacing it. The **setting** is
+  persisted; the **history is not**, and that is the design rather than a shortcut: the
+  strip should drift towards what *this* session is about, whereas a stored order would
+  hand every new session the arrangement of the last one and open the launcher on
+  yesterday's work. Nothing to prune, expire or migrate follows from that. It lives in
+  `KobaService.used` (`usedKey` → a `useSeq` counter, so "more recent" is one integer
+  comparison), written by `markUsed` from **`Open` and `RunWith` after they succeed** —
+  a shortcut whose target has been uninstalled must not climb to the front for failing.
+  Everything opened is recorded, Files included, since the alternative is for `Open` to
+  know which tab called it. `forget` drops the history for renamed/moved/deleted paths
+  alongside the icons, and `SetRoot` empties it: without that a new shortcut reusing an
+  old name would open the strip already at the front. Nothing in the frontend has to
+  re-order anything — a launch hides the window and the next `reveal()` re-lists, which
+  is also why the just-used item is the one centred when the strip comes back.
 - **Activation.** Double-click **or** keyboard `Enter` opens/launches; **Settings can
   make it a single click** (`activation`, default `double`). Whichever is chosen, only
   an **unmodified left click** ever opens anything: right-click fires `contextmenu`
@@ -251,7 +267,8 @@ headless HTTP server (no native GUI).
   completes a cut. Suppressed while a rename/modal is up.
 - **Settings.** The tray's **Settings...** opens a *second window* — framed and opaque,
   unlike the launcher — split into three panes: **Display** (the Line tab, hide-on-blur,
-  per-layout window sizes, activation, per-tab sort order, icon size, icon resolution,
+  per-layout window sizes, activation, per-tab sort order and Line's recently-used-first,
+  icon size, icon resolution,
   always-on-top, transparency), **Hotkey** (the global show/hide combination) and
   **Directory** (the working directory). It
   shares the frontend bundle and is selected by the `?window=settings` query. **One
@@ -437,6 +454,7 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `SetTransparent`, `LineTab`, `SetLineTab`, `HideOnBlur`, `SetHideOnBlur`,
   `SeparateSizes`, `SetSeparateSizes`, `Activation`, `SetActivation`, `WindowSize`,
   `SetWindowSize`, `SortOrder`, `SetSortOrder`, `FilesDirsFirst`, `SetFilesDirsFirst`,
+  `LineRecentFirst`, `SetLineRecentFirst`,
   `Hotkey`, `DefaultHotkey`, `SetHotkey`, plus the Explorer/launch operations `Rename`, `Move`, `Copy`, `CreateFolder`,
   `Delete`, `CopyToClipboard`, `CopyText`, `Properties`, `RunWith`, `AddShortcut`.
   `Move`, `Copy`, `Delete`
@@ -466,7 +484,7 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   cache, since none of the cached paths are on screen any more.
 - `config.go` — the persisted `Config` (working directory, the Line tab, hide-on-blur,
   activation, per-layout window sizes and whether Apps and Files share one, the per-tab
-  sort orders and folders-before-files, icon size tier,
+  sort orders, folders-before-files and Line's recently-used-first, icon size tier,
   icon resolution, always-on-top, transparency, global hotkey), stored as
   JSON under `os.UserConfigDir()/koba/config.json`, plus the `iconTierCSSPixels` and
   `iconResolutions` tables, `recommendedIconResolution`, `validActivation`,
