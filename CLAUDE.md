@@ -410,7 +410,9 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   windows**: the launcher and the settings window (`?window=settings`), both `Hidden`
   and both hidden-on-close, so each is created once and re-shown. Runs as a **tray
   app**: a system tray (icon embedded from
-  `build/appicon.png`) offers **Show**/**Settings...**/**Exit** and left-click toggles the window
+  `build/appicon.png`) offers **Show**/**Settings...** — then a separator, since Exit is
+  the one item that cannot be taken back and it sits directly under the one reached most
+  often — and **Exit**; left-click toggles the window
   (same action as the hotkey — clicking while it is up hides it). Closing
   the window is intercepted with a `RegisterHook(events.Common.WindowClosing, …)` that
   `Cancel()`s the destroy and hides instead — an `atomic.Bool` lets the tray's Exit

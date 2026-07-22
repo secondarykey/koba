@@ -386,6 +386,10 @@ func main() {
 	menu.Add("Settings...").OnClick(func(*application.Context) {
 		settingsWin.Show().Focus()
 	})
+	// Exit is the one item here that cannot be taken back, and it sits directly
+	// under the one reached most often. A separator is what stops a slightly
+	// long press on Settings... from quitting koba instead.
+	menu.AddSeparator()
 	menu.Add("Exit").OnClick(func(*application.Context) {
 		exiting.Store(true)
 		app.Quit()
