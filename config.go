@@ -51,6 +51,17 @@ type Config struct {
 	AppsSize  WindowSize `json:"appsSize"`
 	FilesSize WindowSize `json:"filesSize"`
 	LineWidth int        `json:"lineWidth"`
+	// The order items are listed in, one per surface — see SortOrder. Unlike the
+	// window sizes these are never shared: the three surfaces are looked at for
+	// different reasons, and "what did I touch last" is a useful order on Files
+	// long before it is one on a row of launchers.
+	LineSort  string `json:"lineSort"`
+	AppsSort  string `json:"appsSort"`
+	FilesSort string `json:"filesSort"`
+	// FilesDirsFirst keeps folders above files on the Files tab whatever the
+	// order is, the way Explorer does. On by default, so it is read through a
+	// pointer — see loadConfig.
+	FilesDirsFirst bool `json:"filesDirsFirst"`
 }
 
 // WindowSize is a remembered window geometry in device-independent pixels. A
@@ -92,6 +103,33 @@ func validWindowSize(size WindowSize) WindowSize {
 		size.Height = 0
 	}
 	return size
+}
+
+// The surfaces that list items, each with a sort order of its own. They are the
+// three tabs, lowercased — the frontend names one when it asks for a listing, so
+// the order lives in exactly one place instead of being passed in on every call.
+// Anything else (the category panel, the icon warm-up) sorts by name.
+const (
+	SurfaceLine  = "line"
+	SurfaceApps  = "apps"
+	SurfaceFiles = "files"
+)
+
+// How a listing is ordered. Name is alphabetical, koba's original and default
+// order; Modified is by modification time, **newest first** — the point of
+// asking for it is to find what you were just working on.
+const (
+	SortName     = "name"
+	SortModified = "modified"
+)
+
+// validSortOrder falls back to name for anything unrecognised, including the
+// empty string a config written before this setting existed will have.
+func validSortOrder(order string) string {
+	if order == SortModified {
+		return SortModified
+	}
+	return SortName
 }
 
 // What opens an item with the mouse. Double is koba's own default — the grid
@@ -329,6 +367,10 @@ func loadConfig() (Config, error) {
 		Transparent:    true,
 		Hotkey:         defaultHotkey,
 		Activation:     ActivationDouble,
+		LineSort:       SortName,
+		AppsSort:       SortName,
+		FilesSort:      SortName,
+		FilesDirsFirst: true,
 	}
 
 	path, err := configPath()
@@ -354,6 +396,9 @@ func loadConfig() (Config, error) {
 		// that "absent" is what tells us to look at the setting it replaced.
 		LineTab  *bool  `json:"lineTab"`
 		ViewMode string `json:"viewMode"` // replaced by LineTab; see below
+		// Folders-above-files defaults to on, so it needs the pointer for the
+		// same reason AlwaysOnTop does.
+		FilesDirsFirst *bool `json:"filesDirsFirst"`
 	}
 	if err := json.Unmarshal(data, &stored); err != nil {
 		return cfg, fmt.Errorf("parse %s: %w", path, err)
@@ -378,6 +423,12 @@ func loadConfig() (Config, error) {
 	cfg.AppsSize = validWindowSize(stored.AppsSize)
 	cfg.FilesSize = validWindowSize(stored.FilesSize)
 	cfg.LineWidth = validWindowSize(WindowSize{Width: stored.LineWidth}).Width
+	cfg.LineSort = validSortOrder(stored.LineSort)
+	cfg.AppsSort = validSortOrder(stored.AppsSort)
+	cfg.FilesSort = validSortOrder(stored.FilesSort)
+	if stored.FilesDirsFirst != nil {
+		cfg.FilesDirsFirst = *stored.FilesDirsFirst
+	}
 	if stored.AlwaysOnTop != nil {
 		cfg.AlwaysOnTop = *stored.AlwaysOnTop
 	}

@@ -1237,6 +1237,30 @@ body {
   padding-bottom: 0;
 }
 
+/* One row per surface in the sort picker: the tab's name, then its order. The
+   name is given a fixed width so the three pickers line up under each other —
+   ragged left edges would read as three unrelated settings rather than one
+   choice made three times. */
+.sort-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.sort-surface {
+  flex: none;
+  width: 48px;
+  color: var(--muted);
+}
+
+/* The toggle underneath is a separate question, so it gets the gap the sections
+   use rather than the tight one between rows. */
+.sort-row + .setting label.toggle,
+.sort-row + label.toggle {
+  margin-top: 12px;
+}
+
 /* Advisory rather than instruction: sits under the control it qualifies. */
 .setting-note {
   margin: 10px 0 0;

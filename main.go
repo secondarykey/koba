@@ -213,6 +213,13 @@ func main() {
 		app.Event.Emit("koba:activationchanged", mode)
 	}
 
+	// A listing order changed. The order is applied by the backend as it lists,
+	// so the event carries nothing — re-listing is the whole of the update, and
+	// which surface moved does not matter to a window showing one of them.
+	koba.onSortChanged = func() {
+		app.Event.Emit("koba:sortchanged")
+	}
+
 	// Always-on-top is a real window flag, so only the backend can move it.
 	koba.onAlwaysOnTopChanged = func(on bool) {
 		win.SetAlwaysOnTop(on)

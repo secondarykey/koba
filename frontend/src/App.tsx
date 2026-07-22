@@ -164,11 +164,14 @@ function App() {
   }, [resolveRoots])
 
 
-  // The Apps categories are the sub-directories directly under Apps/.
+  // The Apps categories are the sub-directories directly under Apps/. They are
+  // not a surface the user sorts — the panel is a place to navigate, so it stays
+  // in name order whatever the grid beside it is doing — hence the empty
+  // surface, which is what asks for the default.
   const loadAppCats = useCallback(async () => {
     if (!appsRoot) return
     try {
-      const list = await KobaService.ListDir(appsRoot)
+      const list = await KobaService.ListDir(appsRoot, '')
       setAppCats((list ?? []).filter((e) => e.isDir))
     } catch (err) {
       setError(String(err))
@@ -184,7 +187,7 @@ function App() {
       if (!filesPath) return
       setLoading(true)
       try {
-        setEntries((await KobaService.ListDir(filesPath)) ?? [])
+        setEntries((await KobaService.ListDir(filesPath, 'files')) ?? [])
       } catch (err) {
         setError(String(err)); setEntries([])
       } finally { setLoading(false) }
@@ -193,7 +196,10 @@ function App() {
       setLoading(true)
       try {
         // In a category, show only the shortcuts; sub-directories are categories.
-        const list = (await KobaService.ListDir(selectedCat)) ?? []
+        // Line and Apps list the same directory but name different surfaces:
+        // they are the same shortcuts looked at for different reasons, so each
+        // gets the order set for it.
+        const list = (await KobaService.ListDir(selectedCat, tab === 'Line' ? 'line' : 'apps')) ?? []
         setEntries(list.filter((e) => !e.isDir))
       } catch (err) {
         setError(String(err)); setEntries([])
@@ -252,6 +258,13 @@ function App() {
     const off = Events.On('koba:separatesizeschanged', (ev: { data?: boolean }) => {
       if (typeof ev.data === 'boolean') setSeparateSizes(ev.data)
     })
+    return () => { off() }
+  }, [])
+
+  // The listing order. Nothing is held here: the backend applies the order for
+  // the surface it is asked for, so re-listing is the whole of the update.
+  useEffect(() => {
+    const off = Events.On('koba:sortchanged', () => reloadRef.current())
     return () => { off() }
   }, [])
 

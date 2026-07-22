@@ -17,6 +17,26 @@ const ACTIVATIONS = [
   { value: 'single', label: 'Single click' },
 ]
 
+// Must match the sort orders in config.go.
+const SORT_ORDERS = [
+  { value: 'name', label: 'Name' },
+  { value: 'modified', label: 'Date modified' },
+]
+
+// The surfaces that sort independently — the Surface* constants in config.go.
+// Line is offered only while the Line tab is, since a tab that is not there has
+// no order worth setting.
+type Surface = 'line' | 'apps' | 'files'
+const SURFACES: { value: Surface; label: string }[] = [
+  { value: 'line', label: 'Line' },
+  { value: 'apps', label: 'Apps' },
+  { value: 'files', label: 'Files' },
+]
+
+// What the pickers show until the backend answers. Only ever on screen for the
+// moment before the real orders arrive.
+const SORT_DEFAULTS: Record<Surface, string> = { line: 'name', apps: 'name', files: 'name' }
+
 type Pane = 'display' | 'hotkey' | 'directory'
 const PANES: { value: Pane; label: string }[] = [
   { value: 'display', label: 'Display' },
@@ -108,6 +128,12 @@ export default function Settings() {
   const [savedSeparateSizes, setSavedSeparateSizes] = useState(false)
   const [activation, setActivation] = useState('')
   const [savedActivation, setSavedActivation] = useState('')
+  // One order per surface, kept in a record so the three rows are one loop
+  // rather than three copies of the same pair of buttons.
+  const [sort, setSort] = useState<Record<Surface, string>>(SORT_DEFAULTS)
+  const [savedSort, setSavedSort] = useState<Record<Surface, string>>(SORT_DEFAULTS)
+  const [dirsFirst, setDirsFirst] = useState(true)
+  const [savedDirsFirst, setSavedDirsFirst] = useState(true)
   const [iconSize, setIconSize] = useState('')
   const [savedIconSize, setSavedIconSize] = useState('')
   const [resolution, setResolution] = useState(0)
@@ -131,6 +157,15 @@ export default function Settings() {
     KobaService.HideOnBlur().then((v) => { setHideOnBlur(v); setSavedHideOnBlur(v) })
     KobaService.SeparateSizes().then((v) => { setSeparateSizes(v); setSavedSeparateSizes(v) })
     KobaService.Activation().then((a) => { setActivation(a); setSavedActivation(a) })
+    Promise.all(SURFACES.map((s) => KobaService.SortOrder(s.value)))
+      .then((orders) => {
+        const next = { ...SORT_DEFAULTS }
+        SURFACES.forEach((s, i) => { next[s.value] = orders[i] })
+        setSort(next)
+        setSavedSort(next)
+      })
+      .catch(() => {})
+    KobaService.FilesDirsFirst().then((v) => { setDirsFirst(v); setSavedDirsFirst(v) })
     KobaService.IconSize().then((s) => { setIconSize(s); setSavedIconSize(s) })
     KobaService.IconResolution().then((r) => { setResolution(r); setSavedResolution(r) })
     KobaService.IconResolutions().then((r) => setResolutions(r ?? []))
@@ -211,6 +246,16 @@ export default function Settings() {
         await KobaService.SetSeparateSizes(separateSizes)
         setSavedSeparateSizes(separateSizes)
       }
+      for (const s of SURFACES) {
+        if (sort[s.value] === savedSort[s.value]) continue
+        const applied = await KobaService.SetSortOrder(s.value, sort[s.value])
+        setSort((cur) => ({ ...cur, [s.value]: applied }))
+        setSavedSort((cur) => ({ ...cur, [s.value]: applied }))
+      }
+      if (dirsFirst !== savedDirsFirst) {
+        await KobaService.SetFilesDirsFirst(dirsFirst)
+        setSavedDirsFirst(dirsFirst)
+      }
       if (iconSize !== savedIconSize) {
         const applied = await KobaService.SetIconSize(iconSize)
         setIconSize(applied)
@@ -252,6 +297,7 @@ export default function Settings() {
   }, [draft, saved, lineTab, savedLineTab, hideOnBlur, savedHideOnBlur,
       separateSizes, savedSeparateSizes,
       activation, savedActivation,
+      sort, savedSort, dirsFirst, savedDirsFirst,
       iconSize, savedIconSize,
       resolution, savedResolution,
       onTop, savedOnTop, transparent, savedTransparent, hotkey, hotkeyDirty])
@@ -261,6 +307,8 @@ export default function Settings() {
     hideOnBlur !== savedHideOnBlur ||
     separateSizes !== savedSeparateSizes ||
     activation !== savedActivation ||
+    SURFACES.some((s) => sort[s.value] !== savedSort[s.value]) ||
+    dirsFirst !== savedDirsFirst ||
     iconSize !== savedIconSize ||
     resolution !== savedResolution ||
     onTop !== savedOnTop ||
@@ -373,6 +421,50 @@ export default function Settings() {
                 Only a plain left click opens anything. Right-click still opens the menu,
                 and Ctrl- or Shift-click still only selects, so nothing runs by accident
                 in single-click mode.
+              </p>
+            </section>
+
+            <section className="setting">
+              <label>Sort items by</label>
+              <p className="setting-help">
+                The order items are listed in. Each tab keeps its own — the same
+                shortcuts are looked at for different reasons, and the most recent
+                thing is worth finding on <b>Files</b> long before it is on a row of
+                launchers.
+              </p>
+              {SURFACES.filter((s) => s.value !== 'line' || lineTab).map((s) => (
+                <div key={s.value} className="sort-row">
+                  <span className="sort-surface">{s.label}</span>
+                  <div className="size-picker">
+                    {SORT_ORDERS.map((o) => (
+                      <button
+                        key={o.value}
+                        type="button"
+                        className={`size-option res-option${sort[s.value] === o.value ? ' is-selected' : ''}`}
+                        aria-pressed={sort[s.value] === o.value}
+                        aria-label={`${s.label}: sort by ${o.label}`}
+                        onClick={() => { setSort((cur) => ({ ...cur, [s.value]: o.value })); touch() }}
+                      >
+                        {o.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              <Toggle
+                id="setting-dirsfirst"
+                checked={dirsFirst}
+                onChange={(v) => { setDirsFirst(v); touch() }}
+              >
+                Folders before files on Files
+              </Toggle>
+              <p className="setting-help">
+                Keeps folders at the top whatever the order is, the way Explorer does:
+                a folder is somewhere to go rather than something to open. Apps and Line
+                are unaffected — their sub-directories are categories, over in the panel.
+              </p>
+              <p className="setting-note">
+                Date modified lists the newest first.
               </p>
             </section>
 

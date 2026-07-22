@@ -24,10 +24,15 @@ const (
 
 // Entry is a single launchable/openable item shown in the UI.
 type Entry struct {
-	Name  string `json:"name"`  // Display name (for Apps the trailing .lnk is stripped).
-	Path  string `json:"path"`  // Absolute path used to open/launch the item.
-	Icon  string `json:"icon"`  // Associated icon as a PNG data URL; empty if extraction failed.
-	IsDir bool   `json:"isDir"` // Whether the entry is a directory.
+	Name string `json:"name"` // Display name (for Apps the trailing .lnk is stripped).
+	Path string `json:"path"` // Absolute path used to open/launch the item.
+	Icon string `json:"icon"` // Associated icon as a PNG data URL; empty if extraction failed.
+	// ModTime is the modification time in Unix milliseconds — what the modified
+	// sort order sorts on. It is carried on the entry rather than kept to the
+	// backend so the frontend can show it later without a second listing; an
+	// unreadable entry stamps as 0 and sorts last.
+	ModTime int64 `json:"modTime"`
+	IsDir   bool  `json:"isDir"` // Whether the entry is a directory.
 }
 
 // KobaService is the launcher backend exposed to the frontend. Only the
@@ -63,6 +68,11 @@ type KobaService struct {
 	// has been switched. May be nil.
 	onActivationChanged func(mode string)
 
+	// onSortChanged tells the launcher window that a surface's order has moved,
+	// so it re-lists. It carries nothing: the order is applied by the backend
+	// while listing, so all the frontend has to do is ask again. May be nil.
+	onSortChanged func()
+
 	// onAlwaysOnTopChanged applies the window flag; only the backend can.
 	onAlwaysOnTopChanged func(on bool)
 
@@ -89,6 +99,10 @@ type KobaService struct {
 	appsSize       WindowSize // remembered geometry, per layout
 	filesSize      WindowSize
 	lineWidth      int
+	lineSort       string // listing order, per surface
+	appsSort       string
+	filesSort      string
+	filesDirsFirst bool                  // folders above files on Files
 	icons          map[string]cachedIcon // iconKey -> extracted artwork
 }
 
@@ -115,6 +129,10 @@ func NewKobaService(cfg Config) *KobaService {
 		appsSize:       validWindowSize(cfg.AppsSize),
 		filesSize:      validWindowSize(cfg.FilesSize),
 		lineWidth:      validWindowSize(WindowSize{Width: cfg.LineWidth}).Width,
+		lineSort:       validSortOrder(cfg.LineSort),
+		appsSort:       validSortOrder(cfg.AppsSort),
+		filesSort:      validSortOrder(cfg.FilesSort),
+		filesDirsFirst: cfg.FilesDirsFirst,
 		icons:          make(map[string]cachedIcon),
 	}
 }
@@ -260,6 +278,108 @@ func (s *KobaService) SetActivation(mode string) (string, error) {
 		s.onActivationChanged(mode)
 	}
 	return mode, nil
+}
+
+// SortOrder returns the order a surface lists its items in — SortName or
+// SortModified. An unknown surface sorts by name, which is what the category
+// panel and the icon warm-up get.
+//
+// The three surfaces are kept apart rather than sharing one order the way the
+// window sizes do: they are looked at for different reasons, and "what did I
+// touch last" is a useful order on Files long before it is one on a row of
+// launchers.
+func (s *KobaService) SortOrder(surface string) string {
+	order, _ := s.sortFor(surface)
+	return order
+}
+
+// SetSortOrder changes a surface's listing order and persists it. Unrecognised
+// orders fall back to name for the same reason SetIconSize falls back to
+// medium — a bad value must not be able to wedge the grid — but an unknown
+// *surface* is an error: it can only be a caller naming something that does not
+// list anything, and silently sorting nothing would look like the setting had
+// been applied.
+func (s *KobaService) SetSortOrder(surface, order string) (string, error) {
+	order = validSortOrder(order)
+
+	s.mu.Lock()
+	var unchanged bool
+	switch surface {
+	case SurfaceLine:
+		unchanged = s.lineSort == order
+		s.lineSort = order
+	case SurfaceApps:
+		unchanged = s.appsSort == order
+		s.appsSort = order
+	case SurfaceFiles:
+		unchanged = s.filesSort == order
+		s.filesSort = order
+	default:
+		s.mu.Unlock()
+		return "", fmt.Errorf("unknown surface %q", surface)
+	}
+	s.mu.Unlock()
+
+	if err := s.persist(); err != nil {
+		return order, err
+	}
+	if !unchanged {
+		s.notifySortChanged()
+	}
+	return order, nil
+}
+
+// FilesDirsFirst reports whether Files keeps folders above files whatever the
+// order is. On by default, the way Explorer behaves: a folder is somewhere to
+// go rather than something to open, and mixing the two into one date-ordered
+// list makes navigating harder than it makes finding easier.
+//
+// It is a Files setting only. Line and Apps list a category's shortcuts, and
+// the frontend has already dropped the sub-directories from those — they are
+// categories over in the panel, not grid items.
+func (s *KobaService) FilesDirsFirst() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.filesDirsFirst
+}
+
+// SetFilesDirsFirst turns folders-above-files on or off and persists it.
+func (s *KobaService) SetFilesDirsFirst(on bool) error {
+	s.mu.Lock()
+	unchanged := s.filesDirsFirst == on
+	s.filesDirsFirst = on
+	s.mu.Unlock()
+
+	if err := s.persist(); err != nil {
+		return err
+	}
+	if !unchanged {
+		s.notifySortChanged()
+	}
+	return nil
+}
+
+// sortFor resolves a surface to the order it lists in and whether folders are
+// held above files.
+func (s *KobaService) sortFor(surface string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch surface {
+	case SurfaceLine:
+		return s.lineSort, true
+	case SurfaceApps:
+		return s.appsSort, true
+	case SurfaceFiles:
+		return s.filesSort, s.filesDirsFirst
+	}
+	// The category panel and warm(): neither is a surface the user sorts.
+	return SortName, true
+}
+
+func (s *KobaService) notifySortChanged() {
+	if s.onSortChanged != nil {
+		s.onSortChanged()
+	}
 }
 
 // HideOnBlur reports whether the launcher puts itself away when it stops being
@@ -457,6 +577,10 @@ func (s *KobaService) persist() error {
 		AppsSize:       s.appsSize,
 		FilesSize:      s.filesSize,
 		LineWidth:      s.lineWidth,
+		LineSort:       s.lineSort,
+		AppsSort:       s.appsSort,
+		FilesSort:      s.filesSort,
+		FilesDirsFirst: s.filesDirsFirst,
 	}
 	s.mu.Unlock()
 	return saveConfig(cfg)
@@ -591,27 +715,32 @@ func (s *KobaService) CategoryRoot(category string) (string, error) {
 	return s.categoryDir(category)
 }
 
-// List returns the entries in the given category ("Apps" or "Files"),
-// directories first and then alphabetically.
+// List returns the entries in the given category ("Apps" or "Files"), in the
+// default order — directories first and then alphabetically. It is not what the
+// grid calls: the tabs name their surface so they get the order set for it.
 func (s *KobaService) List(category string) ([]Entry, error) {
 	dir, err := s.categoryDir(category)
 	if err != nil {
 		return nil, err
 	}
-	return s.listDir(dir)
+	return s.listDir(dir, "")
 }
 
-// ListDir returns the entries directly inside dir. Used for Explorer-style
-// navigation into Files sub-directories. dir is confined to the working directory.
-func (s *KobaService) ListDir(dir string) ([]Entry, error) {
+// ListDir returns the entries directly inside dir, ordered for the surface that
+// is about to show them (SurfaceLine, SurfaceApps or SurfaceFiles; anything
+// else, including "", takes the default name order — that is what the category
+// panel asks for). Naming the surface rather than passing an order keeps the
+// setting in one place: nothing has to be re-read by the frontend when it
+// changes, only re-listed. dir is confined to the working directory.
+func (s *KobaService) ListDir(dir, surface string) ([]Entry, error) {
 	if err := s.validatePath(dir); err != nil {
 		return nil, err
 	}
-	return s.listDir(dir)
+	return s.listDir(dir, surface)
 }
 
-// listDir reads dir and builds the sorted entry list.
-func (s *KobaService) listDir(dir string) ([]Entry, error) {
+// listDir reads dir and builds the entry list, sorted for surface.
+func (s *KobaService) listDir(dir, surface string) ([]Entry, error) {
 	items, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", dir, err)
@@ -625,20 +754,40 @@ func (s *KobaService) listDir(dir string) ([]Entry, error) {
 		}
 		full := filepath.Join(dir, name)
 		entries = append(entries, Entry{
-			Name:  displayName(name),
-			Path:  full,
-			Icon:  s.icon(full, item),
-			IsDir: item.IsDir(),
+			Name:    displayName(name),
+			Path:    full,
+			Icon:    s.icon(full, item),
+			ModTime: modTimeMillis(item),
+			IsDir:   item.IsDir(),
 		})
 	}
 
+	order, dirsFirst := s.sortFor(surface)
 	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].IsDir != entries[j].IsDir {
+		if dirsFirst && entries[i].IsDir != entries[j].IsDir {
 			return entries[i].IsDir // directories first
+		}
+		// Newest first: the reason to ask for this order is to find what you
+		// were last working on. Two files written in the same millisecond — a
+		// whole tree unpacked at once — fall through to the name, so the list
+		// still has one fixed order rather than whatever ReadDir handed back.
+		if order == SortModified && entries[i].ModTime != entries[j].ModTime {
+			return entries[i].ModTime > entries[j].ModTime
 		}
 		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
 	})
 	return entries, nil
+}
+
+// modTimeMillis is the entry's modification time in Unix milliseconds, or 0
+// when it cannot be read — which sorts it last under the modified order rather
+// than dropping it from the listing.
+func modTimeMillis(entry fs.DirEntry) int64 {
+	info, err := entry.Info()
+	if err != nil {
+		return 0
+	}
+	return info.ModTime().UnixMilli()
 }
 
 // registerDropped copies a dropped file into the appropriate directory and

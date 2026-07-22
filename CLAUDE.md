@@ -142,6 +142,28 @@ headless HTTP server (no native GUI).
   the geometry and the layout have moved on.
 - **Files navigation.** Double-clicking a sub-directory descends into it; a breadcrumb
   trail navigates back up. Files open in their default app.
+- **Sort order, per surface.** Items are listed by `name` (the default, and koba's
+  original order) or by `modified`, **newest first** — the reason to ask for that order
+  is to find what you were last working on. Each of the three tabs keeps its own
+  (`lineSort` / `appsSort` / `filesSort`), which is where this differs from the window
+  sizes: Line and Apps list the *same* shortcuts and share `selectedCat`, but they are
+  looked at for different reasons, and the freshest thing is worth surfacing on one
+  without disturbing the other. Files additionally has **folders-before-files**
+  (`filesDirsFirst`, **on** by default, `*bool` on read like the other defaults-on
+  settings), which holds directories at the top whatever the order is, the way Explorer
+  does — a folder is somewhere to go rather than something to open. It is Files-only
+  because it is meaningless elsewhere: Apps and Line drop sub-directories from the grid,
+  since those are categories over in the panel.
+  The sorting is **backend-side**, and the frontend names its **surface** rather than
+  passing an order: `ListDir(dir, "files" | "apps" | "line" | "")` looks the setting up
+  itself, so the order lives in one place and a change means only *re-listing*, never
+  re-reading a setting — which is why `koba:sortchanged` carries no payload. The empty
+  surface is the default name order, and is what the **category panel** asks for: the
+  panel is a place to navigate, so it stays alphabetical whatever the grid beside it is
+  doing. `Entry` carries `modTime` (Unix ms) so the sort has something to compare;
+  an unreadable entry stamps 0 and sorts last rather than dropping out of the listing.
+  Equal times fall through to the name, so a tree unpacked in one go still has a fixed
+  order instead of whatever `ReadDir` returned.
 - **Activation.** Double-click **or** keyboard `Enter` opens/launches; **Settings can
   make it a single click** (`activation`, default `double`). Whichever is chosen, only
   an **unmodified left click** ever opens anything: right-click fires `contextmenu`
@@ -229,7 +251,8 @@ headless HTTP server (no native GUI).
   completes a cut. Suppressed while a rename/modal is up.
 - **Settings.** The tray's **Settings...** opens a *second window* — framed and opaque,
   unlike the launcher — split into three panes: **Display** (the Line tab, hide-on-blur,
-  per-layout window sizes, activation, icon size, icon resolution, always-on-top, transparency), **Hotkey** (the global show/hide combination) and
+  per-layout window sizes, activation, per-tab sort order, icon size, icon resolution,
+  always-on-top, transparency), **Hotkey** (the global show/hide combination) and
   **Directory** (the working directory). It
   shares the frontend bundle and is selected by the `?window=settings` query. **One
   Save applies the whole window, every pane**, since a Save that committed only the
@@ -412,7 +435,9 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `IconSize`, `SetIconSize`, `IconResolution`, `SetIconResolution`, `IconResolutions`,
   `RecommendedIconResolution`, `AlwaysOnTop`, `SetAlwaysOnTop`, `Transparent`,
   `SetTransparent`, `LineTab`, `SetLineTab`, `HideOnBlur`, `SetHideOnBlur`,
-  `SeparateSizes`, `SetSeparateSizes`, `Activation`, `SetActivation`, `WindowSize`, `SetWindowSize`, `Hotkey`, `DefaultHotkey`, `SetHotkey`, plus the Explorer/launch operations `Rename`, `Move`, `Copy`, `CreateFolder`,
+  `SeparateSizes`, `SetSeparateSizes`, `Activation`, `SetActivation`, `WindowSize`,
+  `SetWindowSize`, `SortOrder`, `SetSortOrder`, `FilesDirsFirst`, `SetFilesDirsFirst`,
+  `Hotkey`, `DefaultHotkey`, `SetHotkey`, plus the Explorer/launch operations `Rename`, `Move`, `Copy`, `CreateFolder`,
   `Delete`, `CopyToClipboard`, `CopyText`, `Properties`, `RunWith`, `AddShortcut`.
   `Move`, `Copy`, `Delete`
   and `CopyToClipboard` take **slices** (the Files grid is multi-select) and differ in
@@ -440,10 +465,12 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `s.root` directly outside that accessor is a bug. `SetRoot` also empties the icon
   cache, since none of the cached paths are on screen any more.
 - `config.go` — the persisted `Config` (working directory, the Line tab, hide-on-blur,
-  activation, per-layout window sizes and whether Apps and Files share one, icon size tier,
+  activation, per-layout window sizes and whether Apps and Files share one, the per-tab
+  sort orders and folders-before-files, icon size tier,
   icon resolution, always-on-top, transparency, global hotkey), stored as
   JSON under `os.UserConfigDir()/koba/config.json`, plus the `iconTierCSSPixels` and
-  `iconResolutions` tables, `recommendedIconResolution`, `validActivation`, `validWindowSize`, and
+  `iconResolutions` tables, `recommendedIconResolution`, `validActivation`,
+  `validWindowSize`, `validSortOrder`, and
   `normalizeHotkey` / `validHotkey`.
   Loading is deliberately forgiving:
   a missing, unreadable, or malformed file yields the default root plus an error the
