@@ -32,6 +32,11 @@ type Config struct {
 	Hotkey string `json:"hotkey"`
 	// ViewMode is how Apps is laid out: ViewModeTile or ViewModeLine.
 	ViewMode string `json:"viewMode"`
+	// HideOnBlur hides the launcher as soon as it stops being the focused
+	// window. It applies to the Line strip only — see SetHideOnBlur. Unlike
+	// AlwaysOnTop and Transparent this defaults to *off*, so a plain bool says
+	// everything: absent and false mean the same thing.
+	HideOnBlur bool `json:"hideOnBlur"`
 }
 
 // How the Apps grid is laid out. Tile is what koba has always drawn: icons
@@ -294,6 +299,7 @@ func loadConfig() (Config, error) {
 	cfg.IconResolution = validIconResolution(stored.IconResolution)
 	cfg.Hotkey = validHotkey(stored.Hotkey)
 	cfg.ViewMode = validViewMode(stored.ViewMode)
+	cfg.HideOnBlur = stored.HideOnBlur
 	if stored.AlwaysOnTop != nil {
 		cfg.AlwaysOnTop = *stored.AlwaysOnTop
 	}

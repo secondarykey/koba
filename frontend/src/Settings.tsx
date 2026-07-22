@@ -102,6 +102,8 @@ export default function Settings() {
   const [fallback, setFallback] = useState('')
   const [viewMode, setViewMode] = useState('')
   const [savedViewMode, setSavedViewMode] = useState('')
+  const [hideOnBlur, setHideOnBlur] = useState(false)
+  const [savedHideOnBlur, setSavedHideOnBlur] = useState(false)
   const [iconSize, setIconSize] = useState('')
   const [savedIconSize, setSavedIconSize] = useState('')
   const [resolution, setResolution] = useState(0)
@@ -122,6 +124,7 @@ export default function Settings() {
     KobaService.Root().then((r) => { setDraft(r); setSaved(r) })
     KobaService.DefaultRoot().then(setFallback).catch(() => {})
     KobaService.ViewMode().then((m) => { setViewMode(m); setSavedViewMode(m) })
+    KobaService.HideOnBlur().then((v) => { setHideOnBlur(v); setSavedHideOnBlur(v) })
     KobaService.IconSize().then((s) => { setIconSize(s); setSavedIconSize(s) })
     KobaService.IconResolution().then((r) => { setResolution(r); setSavedResolution(r) })
     KobaService.IconResolutions().then((r) => setResolutions(r ?? []))
@@ -190,6 +193,10 @@ export default function Settings() {
         setViewMode(applied)
         setSavedViewMode(applied)
       }
+      if (hideOnBlur !== savedHideOnBlur) {
+        await KobaService.SetHideOnBlur(hideOnBlur)
+        setSavedHideOnBlur(hideOnBlur)
+      }
       if (iconSize !== savedIconSize) {
         const applied = await KobaService.SetIconSize(iconSize)
         setIconSize(applied)
@@ -228,12 +235,14 @@ export default function Settings() {
     } finally {
       setBusy(false)
     }
-  }, [draft, saved, viewMode, savedViewMode, iconSize, savedIconSize,
+  }, [draft, saved, viewMode, savedViewMode, hideOnBlur, savedHideOnBlur,
+      iconSize, savedIconSize,
       resolution, savedResolution,
       onTop, savedOnTop, transparent, savedTransparent, hotkey, hotkeyDirty])
 
   const displayDirty =
     viewMode !== savedViewMode ||
+    hideOnBlur !== savedHideOnBlur ||
     iconSize !== savedIconSize ||
     resolution !== savedResolution ||
     onTop !== savedOnTop ||
@@ -296,6 +305,19 @@ export default function Settings() {
                   <> There is no bottom bar in Line: <code>Ctrl+←/→</code> switches tab,
                   and the hotkey or the tray hides the window.</>
                 )}
+              </p>
+              <Toggle
+                id="setting-hideonblur"
+                checked={hideOnBlur}
+                onChange={(v) => { setHideOnBlur(v); touch() }}
+              >
+                Hide when it loses focus
+              </Toggle>
+              <p className="setting-help">
+                The strip puts itself away the moment you click something else. Line
+                only — in Tile the picker behind the <b>+</b>, the properties sheet and
+                a drag starting in Explorer all take the focus, and a window that
+                vanished for those would be unusable.
               </p>
             </section>
 

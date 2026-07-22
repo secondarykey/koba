@@ -745,13 +745,27 @@ function App() {
     reloadRef.current()
   }, [])
 
-  // Read the live value inside the stable listeners below.
+  // Read the live values inside the stable listeners below.
   const winAnimRef = useRef(winAnim)
   winAnimRef.current = winAnim
+  const oneRowRef = useRef(oneRow)
+  oneRowRef.current = oneRow
 
   useEffect(() => {
     const offShown = Events.On('koba:shown', reveal)
     const offHide = Events.On('koba:hiderequest', () => hideWithEffect())
+
+    // "Hide when it loses focus": Go only emits this while the setting is on,
+    // so what is left to decide here is where it applies. The **Line strip
+    // only** — Tile is where the things that legitimately take focus live (the
+    // native picker behind the +, the properties sheet, a drag starting in
+    // Explorer), and a window that vanished for those would be unusable. A
+    // window already hidden, or on its way out, has nothing to do either.
+    const offBlur = Events.On('koba:blur', () => {
+      if (!oneRowRef.current) return
+      if (winAnimRef.current === 'hidden' || winAnimRef.current === 'out') return
+      hideWithEffect()
+    })
 
     // Backstops for revealing. The window is shown with Focus(), so 'focus' is
     // a reliable second signal if the event is missed; any input is a last
@@ -766,7 +780,7 @@ function App() {
     if (document.hasFocus()) reveal()
 
     return () => {
-      offShown(); offHide()
+      offShown(); offHide(); offBlur()
       window.removeEventListener('focus', revealIfHidden)
       window.removeEventListener('keydown', revealIfHidden)
       window.removeEventListener('mousemove', revealIfHidden)

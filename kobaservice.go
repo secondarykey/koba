@@ -72,6 +72,7 @@ type KobaService struct {
 	transparent    bool              // desktop shows through the launcher's panel
 	hotkey         string            // global show/hide shortcut
 	viewMode       string            // how Apps is laid out: tile or line
+	hideOnBlur     bool              // Line strip disappears when it loses focus
 	icons          map[string]string // "pixels|path" -> PNG data URL cache
 }
 
@@ -85,6 +86,7 @@ func NewKobaService(cfg Config) *KobaService {
 		transparent:    cfg.Transparent,
 		hotkey:         validHotkey(cfg.Hotkey),
 		viewMode:       validViewMode(cfg.ViewMode),
+		hideOnBlur:     cfg.HideOnBlur,
 		icons:          make(map[string]string),
 	}
 }
@@ -158,6 +160,30 @@ func (s *KobaService) SetViewMode(mode string) (string, error) {
 		s.onViewModeChanged(mode)
 	}
 	return mode, nil
+}
+
+// HideOnBlur reports whether the launcher puts itself away when it stops being
+// the focused window.
+func (s *KobaService) HideOnBlur() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.hideOnBlur
+}
+
+// SetHideOnBlur turns "hide when it loses focus" on or off and persists it.
+//
+// It is read live by the window's lost-focus handler in main rather than
+// pushed to the frontend, so there is nothing to keep in sync. The handler
+// only tells the frontend when the setting is on; the frontend then applies
+// the other half of the rule — the **Line strip only**. Tile is where the
+// things that legitimately take focus live (the native app picker behind the
+// `+`, the properties sheet, a drag starting in Explorer), and a window that
+// vanished for those would be unusable rather than tidy.
+func (s *KobaService) SetHideOnBlur(on bool) error {
+	s.mu.Lock()
+	s.hideOnBlur = on
+	s.mu.Unlock()
+	return s.persist()
 }
 
 // Hotkey returns the global shortcut that shows and hides the launcher.
@@ -294,6 +320,7 @@ func (s *KobaService) persist() error {
 		Transparent:    s.transparent,
 		Hotkey:         s.hotkey,
 		ViewMode:       s.viewMode,
+		HideOnBlur:     s.hideOnBlur,
 	}
 	s.mu.Unlock()
 	return saveConfig(cfg)

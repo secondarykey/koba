@@ -300,6 +300,17 @@ func main() {
 		settingsWin.Hide()
 	})
 
+	// "Hide when it loses focus". The event is only emitted when the setting is
+	// on, so the frontend has nothing to keep in sync; it applies the rest of
+	// the rule (the Line strip only, and not while already hidden), since the
+	// tab is something only it knows. Hiding goes through the frontend anyway,
+	// so that it can play the exit animation.
+	win.OnWindowEvent(events.Common.WindowLostFocus, func(*application.WindowEvent) {
+		if koba.HideOnBlur() {
+			app.Event.Emit("koba:blur")
+		}
+	})
+
 	// Drag & drop: register files dropped onto the window. Routing (.lnk ->
 	// Apps, others -> Files/current folder) is decided in the service; the
 	// frontend reports the current tab and Files directory via the drop
