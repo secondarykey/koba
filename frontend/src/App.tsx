@@ -356,16 +356,63 @@ function App() {
     return row.offsetHeight + parseFloat(pad.paddingTop) + parseFloat(pad.paddingBottom)
   }
 
-  const lastLayout = useRef<Layout | null>(null)
+  // Storing the geometry is debounced: a drag emits a resize per frame and each
+  // store writes the config file. The pending one belongs to the layout that
+  // was on screen when the resize happened, so switching layout has to commit
+  // it first — see flushSize below.
+  const saveTimer = useRef(0)
+  const savePending = useRef<Layout | null>(null)
+
+  // The strip's height is passed too; Go ignores it for that layout, which
+  // keeps this one call for every layout.
+  const saveSize = useCallback(async (which: Layout) => {
+    const [width, height] = await Promise.all([Window.Width(), Window.Height()])
+    await KobaService.SetWindowSize(which, width, height).catch(() => {})
+  }, [])
+
+  const flushSize = useCallback(async () => {
+    const which = savePending.current
+    if (!which) return
+    savePending.current = null
+    window.clearTimeout(saveTimer.current)
+    await saveSize(which)
+  }, [saveSize])
+
   useEffect(() => {
-    const changed = lastLayout.current !== layout
-    lastLayout.current = layout
+    const onResize = () => {
+      savePending.current = layoutRef.current
+      window.clearTimeout(saveTimer.current)
+      saveTimer.current = window.setTimeout(() => {
+        savePending.current = null
+        void saveSize(layoutRef.current)
+      }, WINDOW_SIZE_SAVE_MS)
+    }
+    window.addEventListener('resize', onResize)
+    return () => { window.clearTimeout(saveTimer.current); window.removeEventListener('resize', onResize) }
+  }, [saveSize])
+
+  // appliedLayout is the layout the window has actually been sized for, and it
+  // is only set once the resize has gone through. Marking it up front looked
+  // right and was not: switching tab reloads the listing, the new `entries`
+  // re-runs this effect, and its cleanup cancels the apply that is still
+  // waiting on Go. The re-run would then see no layout change and do nothing,
+  // so the saved size was quietly dropped — Files, whose every visit begins
+  // with a load, never got its size at all.
+  const appliedLayout = useRef<Layout | null>(null)
+  useEffect(() => {
+    const changed = appliedLayout.current !== layout
     // Outside the strip there is nothing to do unless the layout just changed:
     // resizing on every listing change would fight the user's own resizing.
     if (!changed && !oneRow) return
 
     let cancelled = false
     void (async () => {
+      // Commit the previous layout's pending size while the window still has
+      // it. Our own resize below would otherwise restart the debounce, and by
+      // the time it fired both the geometry and the layout would have moved on.
+      if (changed) await flushSize()
+      if (cancelled) return
+
       const [width, height, saved] = await Promise.all([
         Window.Width(),
         Window.Height(),
@@ -387,33 +434,18 @@ function App() {
         targetHeight = Math.max(1, Math.round(row * scale))
         minHeight = targetHeight // the floor has to come down before the size can
       }
-      if (targetWidth === width && targetHeight === height && !changed) return
+      if (targetWidth === width && targetHeight === height) {
+        appliedLayout.current = layout // already right; nothing to do
+        return
+      }
 
       await Window.SetMinSize(LAUNCHER_MIN_WIDTH, minHeight)
-      if (!cancelled) await Window.SetSize(targetWidth, targetHeight)
+      if (cancelled) return
+      await Window.SetSize(targetWidth, targetHeight)
+      appliedLayout.current = layout
     })()
     return () => { cancelled = true }
-  }, [layout, oneRow, entries])
-
-  // Remember what the user resizes the window to, against the layout on screen.
-  // Debounced, since a drag emits a resize per frame. Our own resizes above land
-  // here too, which is harmless: they write back the value they just applied.
-  useEffect(() => {
-    let timer = 0
-    const onResize = () => {
-      window.clearTimeout(timer)
-      timer = window.setTimeout(() => {
-        void (async () => {
-          const [width, height] = await Promise.all([Window.Width(), Window.Height()])
-          // The strip's height is measured, never stored; Go ignores it for
-          // that layout, and passing it keeps this one call for every layout.
-          KobaService.SetWindowSize(layoutRef.current, width, height).catch(() => {})
-        })()
-      }, WINDOW_SIZE_SAVE_MS)
-    }
-    window.addEventListener('resize', onResize)
-    return () => { window.clearTimeout(timer); window.removeEventListener('resize', onResize) }
-  }, [])
+  }, [layout, oneRow, entries, flushSize])
 
   // Keep the active item scrolled into view as it moves.
   useEffect(() => {

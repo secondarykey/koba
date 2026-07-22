@@ -73,8 +73,14 @@ headless HTTP server (no native GUI).
   showing `main.go`'s 1000×442. Restoring is **all** in the frontend, not split with
   `main`: only the page knows which layout is up, and it has to measure the strip in any
   case. The window starts hidden, so the resize this costs at startup is never seen.
-  The debounced save is safe against the layout changing under it because it reads both
-  the geometry and the layout at fire time, never captured values.
+  Two things about the timing are load-bearing. `appliedLayout` is set **after** the
+  resize goes through, not before: switching tab reloads the listing, the new `entries`
+  re-runs the effect, and its cleanup cancels the apply still waiting on Go — marking it
+  applied up front meant the re-run saw no layout change and did nothing, so Files, whose
+  every visit begins with a load, never got its size. And a **pending save is flushed**
+  before a new layout's size is applied, while the window still has the old geometry;
+  otherwise the programmatic resize restarts the debounce and by the time it fires both
+  the geometry and the layout have moved on.
 - **Files navigation.** Double-clicking a sub-directory descends into it; a breadcrumb
   trail navigates back up. Files open in their default app.
 - **Activation.** Double-click **or** keyboard `Enter` opens/launches; **Settings can
