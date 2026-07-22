@@ -104,6 +104,8 @@ export default function Settings() {
   const [savedLineTab, setSavedLineTab] = useState(false)
   const [hideOnBlur, setHideOnBlur] = useState(false)
   const [savedHideOnBlur, setSavedHideOnBlur] = useState(false)
+  const [separateSizes, setSeparateSizes] = useState(false)
+  const [savedSeparateSizes, setSavedSeparateSizes] = useState(false)
   const [activation, setActivation] = useState('')
   const [savedActivation, setSavedActivation] = useState('')
   const [iconSize, setIconSize] = useState('')
@@ -127,6 +129,7 @@ export default function Settings() {
     KobaService.DefaultRoot().then(setFallback).catch(() => {})
     KobaService.LineTab().then((v) => { setLineTab(v); setSavedLineTab(v) })
     KobaService.HideOnBlur().then((v) => { setHideOnBlur(v); setSavedHideOnBlur(v) })
+    KobaService.SeparateSizes().then((v) => { setSeparateSizes(v); setSavedSeparateSizes(v) })
     KobaService.Activation().then((a) => { setActivation(a); setSavedActivation(a) })
     KobaService.IconSize().then((s) => { setIconSize(s); setSavedIconSize(s) })
     KobaService.IconResolution().then((r) => { setResolution(r); setSavedResolution(r) })
@@ -204,6 +207,10 @@ export default function Settings() {
         await KobaService.SetHideOnBlur(hideOnBlur)
         setSavedHideOnBlur(hideOnBlur)
       }
+      if (separateSizes !== savedSeparateSizes) {
+        await KobaService.SetSeparateSizes(separateSizes)
+        setSavedSeparateSizes(separateSizes)
+      }
       if (iconSize !== savedIconSize) {
         const applied = await KobaService.SetIconSize(iconSize)
         setIconSize(applied)
@@ -243,6 +250,7 @@ export default function Settings() {
       setBusy(false)
     }
   }, [draft, saved, lineTab, savedLineTab, hideOnBlur, savedHideOnBlur,
+      separateSizes, savedSeparateSizes,
       activation, savedActivation,
       iconSize, savedIconSize,
       resolution, savedResolution,
@@ -251,6 +259,7 @@ export default function Settings() {
   const displayDirty =
     lineTab !== savedLineTab ||
     hideOnBlur !== savedHideOnBlur ||
+    separateSizes !== savedSeparateSizes ||
     activation !== savedActivation ||
     iconSize !== savedIconSize ||
     resolution !== savedResolution ||
@@ -320,6 +329,24 @@ export default function Settings() {
                 only — on Apps and Files the picker behind the <b>+</b>, the properties
                 sheet and a drag starting in Explorer all take the focus, and a window
                 that vanished for those would be unusable.
+              </p>
+            </section>
+
+            <section className="setting">
+              <label>Window size</label>
+              <Toggle
+                id="setting-separatesizes"
+                checked={separateSizes}
+                onChange={(v) => { setSeparateSizes(v); touch() }}
+              >
+                Size Apps and Files separately
+              </Toggle>
+              <p className="setting-help">
+                Off, the two share one remembered size — they are both where things
+                get organised, and a window that changed shape every time you crossed
+                between them would be moving for no reason you asked for. On, each
+                keeps its own: a short wide grid of shortcuts, a tall file browser.
+                Line always has a width of its own, and its height is one row of icons.
               </p>
             </section>
 

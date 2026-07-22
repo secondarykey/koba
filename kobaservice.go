@@ -54,6 +54,11 @@ type KobaService struct {
 	// tall one row of icons actually is. May be nil.
 	onLineTabChanged func(on bool)
 
+	// onSeparateSizesChanged tells the launcher window that Apps and Files no
+	// longer share a remembered size, or do again, so it can re-apply. May be
+	// nil.
+	onSeparateSizesChanged func(on bool)
+
 	// onActivationChanged tells the launcher window that single/double click
 	// has been switched. May be nil.
 	onActivationChanged func(mode string)
@@ -79,6 +84,7 @@ type KobaService struct {
 	hotkey         string     // global show/hide shortcut
 	lineTab        bool       // the Line strip is offered as a tab
 	hideOnBlur     bool       // the Line tab disappears when it loses focus
+	separateSizes  bool       // Files keeps a window size of its own
 	activation     string     // what opens an item: double or single click
 	appsSize       WindowSize // remembered geometry, per layout
 	filesSize      WindowSize
@@ -104,6 +110,7 @@ func NewKobaService(cfg Config) *KobaService {
 		hotkey:         validHotkey(cfg.Hotkey),
 		lineTab:        cfg.LineTab,
 		hideOnBlur:     cfg.HideOnBlur,
+		separateSizes:  cfg.SeparateSizes,
 		activation:     validActivation(cfg.Activation),
 		appsSize:       validWindowSize(cfg.AppsSize),
 		filesSize:      validWindowSize(cfg.FilesSize),
@@ -268,15 +275,46 @@ func (s *KobaService) HideOnBlur() bool {
 // It is read live by the window's lost-focus handler in main rather than
 // pushed to the frontend, so there is nothing to keep in sync. The handler
 // only tells the frontend when the setting is on; the frontend then applies
-// the other half of the rule — the **Line strip only**. Tile is where the
-// things that legitimately take focus live (the native app picker behind the
-// `+`, the properties sheet, a drag starting in Explorer), and a window that
-// vanished for those would be unusable rather than tidy.
+// the other half of the rule — the **Line tab only**. Apps and Files are where
+// the things that legitimately take focus live (the native app picker behind
+// the `+`, the properties sheet, a drag starting in Explorer), and a window
+// that vanished for those would be unusable rather than tidy.
 func (s *KobaService) SetHideOnBlur(on bool) error {
 	s.mu.Lock()
 	s.hideOnBlur = on
 	s.mu.Unlock()
 	return s.persist()
+}
+
+// SeparateSizes reports whether Files remembers a window size of its own rather
+// than sharing the one Apps uses. Off by default: both are the management side
+// of the launcher, so a window that resized on every crossing between them
+// would be moving for no reason the user asked for. On, it is the old
+// behaviour — a short wide launcher grid and a tall file browser.
+func (s *KobaService) SeparateSizes() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.separateSizes
+}
+
+// SetSeparateSizes splits the remembered geometry between Apps and Files, or
+// puts it back together, and persists it. The stored sizes are left alone: the
+// shared one has always lived under LayoutApps, so switching this on hands
+// Files whatever it last had to itself, and switching it off gives both tabs
+// the size Apps was using.
+func (s *KobaService) SetSeparateSizes(on bool) error {
+	s.mu.Lock()
+	unchanged := s.separateSizes == on
+	s.separateSizes = on
+	s.mu.Unlock()
+
+	if err := s.persist(); err != nil {
+		return err
+	}
+	if !unchanged && s.onSeparateSizesChanged != nil {
+		s.onSeparateSizesChanged(on)
+	}
+	return nil
 }
 
 // Hotkey returns the global shortcut that shows and hides the launcher.
@@ -414,6 +452,7 @@ func (s *KobaService) persist() error {
 		Hotkey:         s.hotkey,
 		LineTab:        s.lineTab,
 		HideOnBlur:     s.hideOnBlur,
+		SeparateSizes:  s.separateSizes,
 		Activation:     s.activation,
 		AppsSize:       s.appsSize,
 		FilesSize:      s.filesSize,

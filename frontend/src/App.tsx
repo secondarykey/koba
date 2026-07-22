@@ -99,6 +99,8 @@ function App() {
 
   // Whether the Line tab is offered at all — the setting, not the tab in use.
   const [lineTab, setLineTab] = useState<boolean>(false)
+  // Whether Files remembers a window size of its own instead of sharing Apps'.
+  const [separateSizes, setSeparateSizes] = useState<boolean>(false)
   const [activation, setActivation] = useState<Activation>('double')
 
   const [entries, setEntries] = useState<Entry[]>([]) // items shown in the main grid
@@ -243,6 +245,16 @@ function App() {
     return () => { off() }
   }, [])
 
+  // Whether Files is sized separately from Apps. Only the window geometry
+  // below depends on it.
+  useEffect(() => {
+    KobaService.SeparateSizes().then(setSeparateSizes).catch(() => {})
+    const off = Events.On('koba:separatesizeschanged', (ev: { data?: boolean }) => {
+      if (typeof ev.data === 'boolean') setSeparateSizes(ev.data)
+    })
+    return () => { off() }
+  }, [])
+
   // Single or double click to open. Nothing but the grid's mouse handling
   // depends on it, so there is no attribute for CSS and no reload.
   useEffect(() => {
@@ -358,9 +370,18 @@ function App() {
 
   // --- Window geometry -----------------------------------------------------
   //
-  // Each layout is sized separately and the size is remembered: a launcher grid
-  // wants to be short and wide, a file browser tall, and the Line strip is a
-  // third thing again. Each tab is one of them, so the window follows the tab.
+  // Each layout remembers its own size and the window follows the layout. The
+  // strip is one; Apps and Files are the management side and normally share
+  // the other, since a window that changed shape every time you crossed
+  // between them would be moving for no reason the user asked for.
+  // separateSizes splits them, for a short wide launcher grid and a tall file
+  // browser.
+  //
+  // The collapse has to happen here, and not only in what Go stores: the
+  // *layout* is what the resize effect compares, and a layout that changed
+  // between Apps and Files would re-centre the window on every crossing even
+  // with the two sizes identical. Sharing means literally being the same
+  // layout — which is 'apps', where the shared size has always been stored.
   //
   // The Line strip's **height** is not remembered: it is one row of icons,
   // measured from what is on screen. Only the page can do that — the row
@@ -368,7 +389,8 @@ function App() {
   // it, so Go would need a second copy of those numbers. Its width is
   // remembered like any other.
   const oneRow = tab === 'Line'
-  const layout: Layout = tab === 'Files' ? 'files' : oneRow ? 'line' : 'apps'
+  const layout: Layout =
+    oneRow ? 'line' : (separateSizes && tab === 'Files') ? 'files' : 'apps'
   const layoutRef = useRef(layout) // for the resize listener, which is stable
   layoutRef.current = layout
 

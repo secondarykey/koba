@@ -98,10 +98,20 @@ headless HTTP server (no native GUI).
   too tall could never shrink back. `LAUNCHER_MIN_WIDTH`/`_MIN_HEIGHT` in
   `App.tsx` restate `main.go`'s numbers because `SetMinSize` takes both dimensions and
   nothing can ask what they were.
-- **Window size, per layout.** Each tab is one **layout** — `apps`, `files`, `line` —
-  and each remembers its own geometry (`appsSize`,
-  `filesSize`, `lineWidth` in the config). They are different things to look at: a
-  launcher grid wants to be short and wide, a file browser tall. Switching layout
+- **Window size, per layout.** Sizes are remembered per **layout** — `apps`, `files`,
+  `line`, holding `appsSize` / `filesSize` / `lineWidth` in the config. The strip is one
+  layout; **Apps and Files share the other by default**, since both are where things get
+  organised and a window that changed shape on every crossing between them would be
+  moving for no reason the user asked for. **`separateSizes`** splits them for anyone who
+  wants a short wide grid of shortcuts and a tall file browser — which is what koba did
+  before, back when Line was a mode and `apps` meant "the launcher grid" rather than
+  "the management panel". The mapping from tab to layout is made in **`App.tsx`**, not in
+  Go: sharing has to mean being *literally the same layout*, because the resize effect
+  keys off the layout changing and would otherwise `Center()` the window — moving one the
+  user had placed — on every Apps↔Files switch, identical sizes or not. The shared size
+  stays stored under `apps`, where it always was, so turning the setting on hands Files
+  whatever it last had to itself and turning it off gives both tabs Apps' size.
+  Switching layout
   applies the saved size; resizing stores it against the layout on screen, **debounced**
   (`WINDOW_SIZE_SAVE_MS`), since a drag emits a resize per frame and every store is a
   file write. The strip stores **width only** — its height is one measured row, so a
@@ -219,7 +229,7 @@ headless HTTP server (no native GUI).
   completes a cut. Suppressed while a rename/modal is up.
 - **Settings.** The tray's **Settings...** opens a *second window* — framed and opaque,
   unlike the launcher — split into three panes: **Display** (the Line tab, hide-on-blur,
-  activation, icon size, icon resolution, always-on-top, transparency), **Hotkey** (the global show/hide combination) and
+  per-layout window sizes, activation, icon size, icon resolution, always-on-top, transparency), **Hotkey** (the global show/hide combination) and
   **Directory** (the working directory). It
   shares the frontend bundle and is selected by the `?window=settings` query. **One
   Save applies the whole window, every pane**, since a Save that committed only the
@@ -401,7 +411,8 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `List`, `ListDir`, `Open`,
   `IconSize`, `SetIconSize`, `IconResolution`, `SetIconResolution`, `IconResolutions`,
   `RecommendedIconResolution`, `AlwaysOnTop`, `SetAlwaysOnTop`, `Transparent`,
-  `SetTransparent`, `LineTab`, `SetLineTab`, `HideOnBlur`, `SetHideOnBlur`, `Activation`, `SetActivation`, `WindowSize`, `SetWindowSize`, `Hotkey`, `DefaultHotkey`, `SetHotkey`, plus the Explorer/launch operations `Rename`, `Move`, `Copy`, `CreateFolder`,
+  `SetTransparent`, `LineTab`, `SetLineTab`, `HideOnBlur`, `SetHideOnBlur`,
+  `SeparateSizes`, `SetSeparateSizes`, `Activation`, `SetActivation`, `WindowSize`, `SetWindowSize`, `Hotkey`, `DefaultHotkey`, `SetHotkey`, plus the Explorer/launch operations `Rename`, `Move`, `Copy`, `CreateFolder`,
   `Delete`, `CopyToClipboard`, `CopyText`, `Properties`, `RunWith`, `AddShortcut`.
   `Move`, `Copy`, `Delete`
   and `CopyToClipboard` take **slices** (the Files grid is multi-select) and differ in
@@ -428,7 +439,8 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   mutex and every path is built from `rootDir()` rather than the field — reading
   `s.root` directly outside that accessor is a bug. `SetRoot` also empties the icon
   cache, since none of the cached paths are on screen any more.
-- `config.go` — the persisted `Config` (working directory, the Line tab, hide-on-blur, activation, per-layout window sizes, icon size tier,
+- `config.go` — the persisted `Config` (working directory, the Line tab, hide-on-blur,
+  activation, per-layout window sizes and whether Apps and Files share one, icon size tier,
   icon resolution, always-on-top, transparency, global hotkey), stored as
   JSON under `os.UserConfigDir()/koba/config.json`, plus the `iconTierCSSPixels` and
   `iconResolutions` tables, `recommendedIconResolution`, `validActivation`, `validWindowSize`, and

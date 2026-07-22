@@ -202,6 +202,12 @@ func main() {
 		app.Event.Emit("koba:linetabchanged", on)
 	}
 
+	// Whether Files has a remembered size of its own. Which stored size a tab
+	// maps to is the frontend's to decide, for the same reason the resize is.
+	koba.onSeparateSizesChanged = func(on bool) {
+		app.Event.Emit("koba:separatesizeschanged", on)
+	}
+
 	// Single or double click to open: purely how the grid reads a mouse event.
 	koba.onActivationChanged = func(mode string) {
 		app.Event.Emit("koba:activationchanged", mode)

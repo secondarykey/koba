@@ -40,7 +40,14 @@ type Config struct {
 	// Activation is what opens an item with the mouse: ActivationDouble or
 	// ActivationSingle.
 	Activation string `json:"activation"`
-	// The remembered window geometry, one per layout — see WindowSize.
+	// SeparateSizes gives Files a remembered size of its own instead of sharing
+	// the one Apps uses. Off by default: Apps and Files are both the management
+	// side of the launcher, and a window that resized every time you crossed
+	// between them would be moving for no reason the user asked for.
+	SeparateSizes bool `json:"separateSizes"`
+	// The remembered window geometry, one per layout — see WindowSize. AppsSize
+	// is the shared one when SeparateSizes is off; FilesSize is only consulted
+	// when it is on.
 	AppsSize  WindowSize `json:"appsSize"`
 	FilesSize WindowSize `json:"filesSize"`
 	LineWidth int        `json:"lineWidth"`
@@ -53,12 +60,18 @@ type WindowSize struct {
 	Height int `json:"height"`
 }
 
-// The layouts the window size is remembered for. Apps and Files are sized
-// separately because they are different things to look at: a launcher grid
-// wants to be short and wide, a file browser tall. The Line strip is a third,
-// and only its **width** is kept — its height is one row of icons, measured
-// from what is on screen, so a stored height would be a stale guess at
-// something the frontend recomputes anyway.
+// The layouts the window size is remembered for. The Line strip is one, and
+// only its **width** is kept — its height is one row of icons, measured from
+// what is on screen, so a stored height would be a stale guess at something the
+// frontend recomputes anyway.
+//
+// The management side is normally the other one, stored under LayoutApps and
+// used by Apps and Files alike. SeparateSizes splits it in two, for anyone who
+// wants a short wide launcher grid and a tall file browser; LayoutFiles is what
+// Files uses then. Which of the two a tab maps to is decided in the frontend,
+// because that is where the *layout* has to collapse as well as the size: a
+// layout that changed between Apps and Files would re-centre the window on
+// every crossing, even with both sizes equal.
 const (
 	LayoutApps  = "apps"
 	LayoutFiles = "files"
@@ -360,6 +373,7 @@ func loadConfig() (Config, error) {
 		cfg.LineTab = stored.ViewMode == legacyViewModeLine
 	}
 	cfg.HideOnBlur = stored.HideOnBlur
+	cfg.SeparateSizes = stored.SeparateSizes
 	cfg.Activation = validActivation(stored.Activation)
 	cfg.AppsSize = validWindowSize(stored.AppsSize)
 	cfg.FilesSize = validWindowSize(stored.FilesSize)
