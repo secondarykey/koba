@@ -258,20 +258,28 @@ headless HTTP server (no native GUI).
   since launching a tray app again is nearly always a request to see it. A second
   instance is otherwise pure downside here: invisible apart from a duplicate tray icon,
   and both writing the same working directory.
-  ⚠️ **Dev-mode consequence.** `wails3 dev` sometimes leaves the previous instance alive
-  when it rebuilds (a merge rewrites many watched `.go` files at once, and the
-  kill/relaunch can race). Before the lock that showed up as two tray icons; now the
-  **freshly built** instance is the one that exits, so dev silently keeps running the
-  **stale** binary. The giveaways are the orphan's `another koba was launched...` line
-  in the dev console and the window appearing on its own. Recovery is
-  `taskkill /IM koba.exe /F`, then restart `wails3 dev`.
-  Two further symptoms come from things the orphan is still holding. It owns the
-  **global hotkey**, so a build that does survive logs `could not register global
-  shortcut` and the hotkey appears dead — it is bound, just to the wrong process. And
-  it still writes **`config.json`**, which is now written far more often than it used
-  to be (every window resize, debounced), so settings saved from the new instance can
-  be overwritten by the old one seconds later. Both look like bugs in whatever was
-  just changed; check for an orphan before believing them.
+  ⚠️ **Dev-mode consequence: the launcher appears on its own.** In practice this shows
+  up **on the first run after a merge** and nowhere else. `wails3 dev` watches the
+  source through the `refresh` engine, which stops a run with
+  `taskkill /T /F /PID <runner pid>`. That is forceful, but `/T` only reaches processes
+  still linked into that tree: `koba.exe` is started through an intermediate shell, and
+  once the shell has exited the launcher is orphaned and the kill no longer finds it. A
+  merge rewrites many watched `.go` files at once, so the watcher fires several
+  build/restart cycles back to back and that race gets hit. Being a tray app, the
+  survivor leaves nothing on screen to notice.
+  The next cycle then starts a second koba, which takes the single-instance path:
+  notify and exit. The **survivor** answers the notification the way it is designed to
+  — by **showing its window**. So an app that should start hidden starts visible, and
+  that is the only reliable giveaway.
+  What it is *not*: both processes were built from the same post-merge source, so
+  nothing behaves like a stale binary, which is why this can go unnoticed for a long
+  time. Nor does anything conflict — the second instance exits inside
+  `application.New`, before it registers the hotkey or writes any config. And the
+  `another koba was launched...` line goes to the survivor's stdout, a pipe the watcher
+  stopped relaying when it believed that run was dead, so it is normally never seen.
+  Recovery is `taskkill /IM koba.exe /F`, then restart `wails3 dev`. To stop it
+  happening, dev builds would have to skip `SingleInstance` — they are the ones built
+  without `-tags production`, so a build-tagged constant is enough to tell them apart.
 - **Hotkey.** The **one** global shortcut koba owns — everything else it listens for
   only works while its window is up. `Ctrl+Alt+K` by default, changed in Settings by
   pressing the combination into a recording field. The field reads
