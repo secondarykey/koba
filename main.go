@@ -193,6 +193,14 @@ func main() {
 		app.Event.Emit("koba:iconschanged", size)
 	}
 
+	// Line mode strips the launcher to a single row and shrinks the window to
+	// it. The resizing is left to the frontend (Window.SetSize from JS): only
+	// the page can measure how tall one row of the current icon tier is, and
+	// duplicating that arithmetic here would be a second copy of style.css.
+	koba.onViewModeChanged = func(mode string) {
+		app.Event.Emit("koba:viewmodechanged", mode)
+	}
+
 	// Always-on-top is a real window flag, so only the backend can move it.
 	koba.onAlwaysOnTopChanged = func(on bool) {
 		win.SetAlwaysOnTop(on)

@@ -47,6 +47,11 @@ type KobaService struct {
 	// onIconsChanged is the same for either icon setting. May be nil.
 	onIconsChanged func(size string)
 
+	// onViewModeChanged tells the launcher window to re-lay-out. The window
+	// resizing that goes with it is the frontend's job, not main's: only the
+	// page can measure how tall one row of icons actually is. May be nil.
+	onViewModeChanged func(mode string)
+
 	// onAlwaysOnTopChanged applies the window flag; only the backend can.
 	onAlwaysOnTopChanged func(on bool)
 
@@ -66,6 +71,7 @@ type KobaService struct {
 	alwaysOnTop    bool              // launcher floats above other windows
 	transparent    bool              // desktop shows through the launcher's panel
 	hotkey         string            // global show/hide shortcut
+	viewMode       string            // how Apps is laid out: tile or line
 	icons          map[string]string // "pixels|path" -> PNG data URL cache
 }
 
@@ -78,6 +84,7 @@ func NewKobaService(cfg Config) *KobaService {
 		alwaysOnTop:    cfg.AlwaysOnTop,
 		transparent:    cfg.Transparent,
 		hotkey:         validHotkey(cfg.Hotkey),
+		viewMode:       validViewMode(cfg.ViewMode),
 		icons:          make(map[string]string),
 	}
 }
@@ -123,6 +130,34 @@ func (s *KobaService) SetTransparent(on bool) error {
 		s.onTransparentChanged(on)
 	}
 	return s.persist()
+}
+
+// ViewMode returns how the Apps grid is laid out: tile or line.
+func (s *KobaService) ViewMode() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.viewMode
+}
+
+// SetViewMode switches between the tile grid and the single-row launcher and
+// persists it. Unrecognised names fall back to tile rather than erroring, for
+// the same reason SetIconSize does: the frontend has no layout for anything
+// else, so a bad value must not be able to wedge the window.
+func (s *KobaService) SetViewMode(mode string) (string, error) {
+	mode = validViewMode(mode)
+
+	s.mu.Lock()
+	unchanged := s.viewMode == mode
+	s.viewMode = mode
+	s.mu.Unlock()
+
+	if err := s.persist(); err != nil {
+		return mode, err
+	}
+	if !unchanged && s.onViewModeChanged != nil {
+		s.onViewModeChanged(mode)
+	}
+	return mode, nil
 }
 
 // Hotkey returns the global shortcut that shows and hides the launcher.
@@ -258,6 +293,7 @@ func (s *KobaService) persist() error {
 		AlwaysOnTop:    s.alwaysOnTop,
 		Transparent:    s.transparent,
 		Hotkey:         s.hotkey,
+		ViewMode:       s.viewMode,
 	}
 	s.mu.Unlock()
 	return saveConfig(cfg)

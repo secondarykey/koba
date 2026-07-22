@@ -11,6 +11,12 @@ const ICON_SIZES = [
   { value: 'large', label: 'Large', px: 72 },
 ]
 
+// Must match the view modes in config.go.
+const VIEW_MODES = [
+  { value: 'tile', label: 'Tile', help: 'Icons wrap into as many rows as the window has room for.' },
+  { value: 'line', label: 'Line', help: 'Apps becomes one row and the window shrinks to it.' },
+]
+
 type Pane = 'display' | 'hotkey' | 'directory'
 const PANES: { value: Pane; label: string }[] = [
   { value: 'display', label: 'Display' },
@@ -94,6 +100,8 @@ export default function Settings() {
   const [draft, setDraft] = useState('')
   const [saved, setSaved] = useState('')
   const [fallback, setFallback] = useState('')
+  const [viewMode, setViewMode] = useState('')
+  const [savedViewMode, setSavedViewMode] = useState('')
   const [iconSize, setIconSize] = useState('')
   const [savedIconSize, setSavedIconSize] = useState('')
   const [resolution, setResolution] = useState(0)
@@ -113,6 +121,7 @@ export default function Settings() {
   useEffect(() => {
     KobaService.Root().then((r) => { setDraft(r); setSaved(r) })
     KobaService.DefaultRoot().then(setFallback).catch(() => {})
+    KobaService.ViewMode().then((m) => { setViewMode(m); setSavedViewMode(m) })
     KobaService.IconSize().then((s) => { setIconSize(s); setSavedIconSize(s) })
     KobaService.IconResolution().then((r) => { setResolution(r); setSavedResolution(r) })
     KobaService.IconResolutions().then((r) => setResolutions(r ?? []))
@@ -176,6 +185,11 @@ export default function Settings() {
   const save = useCallback(async () => {
     setBusy(true)
     try {
+      if (viewMode !== savedViewMode) {
+        const applied = await KobaService.SetViewMode(viewMode)
+        setViewMode(applied)
+        setSavedViewMode(applied)
+      }
       if (iconSize !== savedIconSize) {
         const applied = await KobaService.SetIconSize(iconSize)
         setIconSize(applied)
@@ -214,10 +228,12 @@ export default function Settings() {
     } finally {
       setBusy(false)
     }
-  }, [draft, saved, iconSize, savedIconSize, resolution, savedResolution,
+  }, [draft, saved, viewMode, savedViewMode, iconSize, savedIconSize,
+      resolution, savedResolution,
       onTop, savedOnTop, transparent, savedTransparent, hotkey, hotkeyDirty])
 
   const displayDirty =
+    viewMode !== savedViewMode ||
     iconSize !== savedIconSize ||
     resolution !== savedResolution ||
     onTop !== savedOnTop ||
@@ -255,6 +271,34 @@ export default function Settings() {
       <div className="settings-body">
         {pane === 'display' && (
           <>
+            <section className="setting">
+              <label>View mode</label>
+              <p className="setting-help">
+                How the <b>Apps</b> tab is laid out. Files keeps its Explorer layout
+                either way.
+              </p>
+              <div className="size-picker">
+                {VIEW_MODES.map((m) => (
+                  <button
+                    key={m.value}
+                    type="button"
+                    className={`size-option res-option${viewMode === m.value ? ' is-selected' : ''}`}
+                    aria-pressed={viewMode === m.value}
+                    onClick={() => { setViewMode(m.value); touch() }}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <p className="setting-note">
+                {VIEW_MODES.find((m) => m.value === viewMode)?.help}
+                {viewMode === 'line' && (
+                  <> There is no bottom bar in Line: <code>Ctrl+←/→</code> switches tab,
+                  and the hotkey or the tray hides the window.</>
+                )}
+              </p>
+            </section>
+
             <section className="setting">
               <label>Icon size</label>
               <p className="setting-help">How large each item is drawn in the grid.</p>

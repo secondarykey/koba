@@ -36,6 +36,23 @@ headless HTTP server (no native GUI).
   covering the icons. One the user opened — the pull-tab, or clicking a category —
   is theirs and stays. A category's grid shows only the
   shortcuts (sub-dirs are categories, not grid items). `.lnk` extensions are hidden.
+- **View mode: Tile / Line.** Tile is the wrapping grid koba has always drawn. **Line**
+  strips Apps to a single non-wrapping row, drops the bottom bar entirely (tabs,
+  breadcrumbs, ✕) and **shrinks the window to that row** — the mode is the strip, not
+  a style applied to a normal window. **Files is exempt**: it keeps its Explorer layout
+  either way, since one row of a file browser is useless, so the window height follows
+  the *pair* (mode, tab) and the tiled height is remembered so switching to Files (or
+  back to Tile) restores it. What is left in Line reaches the same places: `Ctrl+←/→`
+  for the tabs (Files brings the bar back with it), the hotkey or the tray to hide, and
+  the strip's own padding to drag the window; the `+` is hidden, since adding a
+  shortcut is a setup job. The **resize lives in the frontend** (`Window.SetSize` from
+  JS), not in `main`: only the page can measure how tall a row of the current icon tier
+  is, and Go would need a second copy of `style.css`'s arithmetic. It measures the row
+  itself rather than the scroller around it — `.grid-wrap` is stretched to the window,
+  so its height would only ever confirm the size the window already is, and one left
+  too tall could never shrink back. `LAUNCHER_MIN_WIDTH`/`_MIN_HEIGHT`/`_HEIGHT` in
+  `App.tsx` restate `main.go`'s numbers because `SetMinSize` takes both dimensions and
+  nothing can ask what they were.
 - **Files navigation.** Double-clicking a sub-directory descends into it; a breadcrumb
   trail navigates back up. Files open in their default app.
 - **Activation.** Double-click **or** keyboard `Enter` opens/launches. Launching a
@@ -117,8 +134,8 @@ headless HTTP server (no native GUI).
   so "copy full path" in Files then paste onto an editor opens that file; on Files it
   completes a cut. Suppressed while a rename/modal is up.
 - **Settings.** The tray's **Settings...** opens a *second window* — framed and opaque,
-  unlike the launcher — split into three panes: **Display** (icon size, icon resolution,
-  always-on-top, transparency), **Hotkey** (the global show/hide combination) and
+  unlike the launcher — split into three panes: **Display** (view mode, icon size, icon
+  resolution, always-on-top, transparency), **Hotkey** (the global show/hide combination) and
   **Directory** (the working directory). It
   shares the frontend bundle and is selected by the `?window=settings` query. **One
   Save applies the whole window, every pane**, since a Save that committed only the
@@ -269,7 +286,7 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `List`, `ListDir`, `Open`,
   `IconSize`, `SetIconSize`, `IconResolution`, `SetIconResolution`, `IconResolutions`,
   `RecommendedIconResolution`, `AlwaysOnTop`, `SetAlwaysOnTop`, `Transparent`,
-  `SetTransparent`, `Hotkey`, `DefaultHotkey`, `SetHotkey`, plus the Explorer/launch operations `Rename`, `Move`, `Copy`, `CreateFolder`,
+  `SetTransparent`, `ViewMode`, `SetViewMode`, `Hotkey`, `DefaultHotkey`, `SetHotkey`, plus the Explorer/launch operations `Rename`, `Move`, `Copy`, `CreateFolder`,
   `Delete`, `CopyToClipboard`, `CopyText`, `Properties`, `RunWith`, `AddShortcut`.
   `Move`, `Copy`, `Delete`
   and `CopyToClipboard` take **slices** (the Files grid is multi-select) and differ in
@@ -296,11 +313,11 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   mutex and every path is built from `rootDir()` rather than the field — reading
   `s.root` directly outside that accessor is a bug. `SetRoot` also empties the icon
   cache, since none of the cached paths are on screen any more.
-- `config.go` — the persisted `Config` (working directory, icon size tier, icon
-  resolution, always-on-top, transparency, global hotkey), stored as
+- `config.go` — the persisted `Config` (working directory, view mode, icon size tier,
+  icon resolution, always-on-top, transparency, global hotkey), stored as
   JSON under `os.UserConfigDir()/koba/config.json`, plus the `iconTierCSSPixels` and
-  `iconResolutions` tables, `recommendedIconResolution`, and `normalizeHotkey` /
-  `validHotkey`.
+  `iconResolutions` tables, `recommendedIconResolution`, `validViewMode`, and
+  `normalizeHotkey` / `validHotkey`.
   Loading is deliberately forgiving:
   a missing, unreadable, or malformed file yields the default root plus an error the
   caller logs, so a bad config can never stop the app from starting — the settings

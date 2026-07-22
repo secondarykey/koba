@@ -22,6 +22,17 @@ function columnCount(grid: HTMLElement): number {
 type Tab = 'Apps' | 'Files'
 const TABS: Tab[] = ['Apps', 'Files']
 
+// How Apps is laid out. Must match the constants in config.go.
+type ViewMode = 'tile' | 'line'
+
+// The window sizes line mode has to put back, and the floor it has to lower.
+// They are main.go's MinWidth / minLauncherHeight / Height: the runtime's
+// SetMinSize takes both dimensions and there is no way to ask what they were,
+// so switching back has to know the numbers.
+const LAUNCHER_MIN_WIDTH = 600
+const LAUNCHER_MIN_HEIGHT = 176
+const LAUNCHER_HEIGHT = 442
+
 // Window transition durations; must match the window-in/window-out keyframes in
 // style.css. The exit stays well under the backend's own hide fallback (500ms).
 const WINDOW_IN_MS = 220
@@ -54,6 +65,9 @@ function App() {
   const [appCats, setAppCats] = useState<Entry[]>([]) // sub-directories
   const [selectedCat, setSelectedCat] = useState<string>('')  // selected category path
   const [catsOpen, setCatsOpen] = useState<boolean>(false)    // category panel collapsed by default
+
+  // 'line' squashes Apps to a single row; Files stays tiled either way.
+  const [viewMode, setViewMode] = useState<ViewMode>('tile')
 
   const [entries, setEntries] = useState<Entry[]>([]) // items shown in the main grid
   const [activeIndex, setActiveIndex] = useState<number>(0) // keyboard-focused item
@@ -185,6 +199,22 @@ function App() {
     return () => { off() }
   }, [])
 
+  // View mode. Tile is the wrapping grid koba has always drawn; line strips
+  // Apps to one non-wrapping row with no bottom bar. style.css keys off
+  // data-view-mode, and the window is resized to suit (see below), so the mode
+  // is held in state here as well as on the element.
+  useEffect(() => {
+    const apply = (mode: string) => {
+      document.documentElement.dataset.viewMode = mode
+      setViewMode(mode === 'line' ? 'line' : 'tile')
+    }
+    KobaService.ViewMode().then(apply).catch(() => {})
+    const off = Events.On('koba:viewmodechanged', (ev: { data?: string }) => {
+      if (typeof ev.data === 'string' && ev.data) apply(ev.data)
+    })
+    return () => { off() }
+  }, [])
+
   // Transparency: the window is always created transparent, so what the setting
   // actually controls is how opaque the panel paints itself (style.css keys off
   // data-transparent). Purely visual, hence no reload.
@@ -273,6 +303,62 @@ function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entries])
+
+  // Line mode on Apps: the window shrinks to the one row it draws. That is the
+  // mode, not a side effect of it — the point is a launcher strip over the
+  // desktop. Files is exempt and keeps its Explorer layout, so the height
+  // follows the *pair* (mode, tab) and the tiled height is remembered so
+  // switching away restores what the user had.
+  //
+  // The measuring happens here rather than in Go because only the page knows
+  // how tall a row is: it depends on the icon tier, and style.css derives the
+  // whole tile from that. Go would need a second copy of those numbers.
+  const oneRow = viewMode === 'line' && tab === 'Apps'
+  const tiledHeight = useRef(0)
+  const wasOneRow = useRef<boolean | null>(null)
+  useEffect(() => {
+    const was = wasOneRow.current
+    wasOneRow.current = oneRow
+    // Tile mode never touches the window except to undo itself: resizing on
+    // every listing change would fight the user's own resizing.
+    if (!oneRow && !was) return
+
+    let cancelled = false
+    void (async () => {
+      const width = await Window.Width()
+      if (cancelled) return
+
+      if (!oneRow) {
+        const back = tiledHeight.current || LAUNCHER_HEIGHT
+        tiledHeight.current = 0
+        await Window.SetMinSize(LAUNCHER_MIN_WIDTH, LAUNCHER_MIN_HEIGHT)
+        if (!cancelled) await Window.SetSize(width, back)
+        return
+      }
+
+      const row = gridRef.current
+      const wrap = row?.parentElement
+      if (!row || !wrap) return // nothing listed yet; the next render measures it
+      const height = await Window.Height()
+      if (cancelled) return
+      // The row plus its gutters, measured from the row itself rather than
+      // from the scroller around it: .grid-wrap is stretched to the window, so
+      // its height would only ever confirm the size the window already is —
+      // a window left too tall could never shrink back.
+      const pad = getComputedStyle(wrap)
+      const rowHeight = row.offsetHeight + parseFloat(pad.paddingTop) + parseFloat(pad.paddingBottom)
+      // SetSize speaks device-independent pixels and the measurement is in CSS
+      // pixels; the two part company under display scaling, so convert with the
+      // ratio the window itself gives.
+      const scale = window.innerHeight > 0 ? height / window.innerHeight : 1
+      const target = Math.max(1, Math.round(rowHeight * scale))
+      if (target === height) return // already the right size, leave it alone
+      if (!tiledHeight.current) tiledHeight.current = height
+      await Window.SetMinSize(LAUNCHER_MIN_WIDTH, target)
+      if (!cancelled) await Window.SetSize(width, target)
+    })()
+    return () => { cancelled = true }
+  }, [oneRow, entries])
 
   // Keep the active item scrolled into view as it moves.
   useEffect(() => {
@@ -1030,7 +1116,11 @@ function App() {
         </main>
       )}
 
-      {navBar}
+      {/* Line mode drops the bottom bar entirely — tabs, breadcrumbs and the ✕.
+          What is left reaches the same places: Ctrl+←/→ for the tabs (Files
+          brings the bar back with it), the hotkey or the tray to hide, and the
+          strip's own padding to drag the window. */}
+      {!oneRow && navBar}
 
       {/* Right-click context menu (Files). */}
       {menu && (

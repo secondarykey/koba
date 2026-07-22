@@ -30,6 +30,29 @@ type Config struct {
 	Transparent bool `json:"transparent"`
 	// Hotkey is the global shortcut that shows/hides the launcher.
 	Hotkey string `json:"hotkey"`
+	// ViewMode is how Apps is laid out: ViewModeTile or ViewModeLine.
+	ViewMode string `json:"viewMode"`
+}
+
+// How the Apps grid is laid out. Tile is what koba has always drawn: icons
+// wrapping into as many rows as the window has room for. Line is the launcher
+// stripped to a single non-wrapping row with no bottom bar — the window shrinks
+// to that one row, which is the whole point of it.
+//
+// The mode is about Apps. Files keeps its Explorer layout either way: it is a
+// file browser, and one row of it would be useless.
+const (
+	ViewModeTile = "tile"
+	ViewModeLine = "line"
+)
+
+// validViewMode falls back to tile for anything unrecognised, including the
+// empty string a config written before this setting existed will have.
+func validViewMode(mode string) string {
+	if mode == ViewModeLine {
+		return ViewModeLine
+	}
+	return ViewModeTile
 }
 
 // defaultHotkey is the global shortcut koba ships with.
@@ -238,6 +261,7 @@ func loadConfig() (Config, error) {
 		AlwaysOnTop:    true,
 		Transparent:    true,
 		Hotkey:         defaultHotkey,
+		ViewMode:       ViewModeTile,
 	}
 
 	path, err := configPath()
@@ -269,6 +293,7 @@ func loadConfig() (Config, error) {
 	cfg.IconSize = validIconSize(stored.IconSize)
 	cfg.IconResolution = validIconResolution(stored.IconResolution)
 	cfg.Hotkey = validHotkey(stored.Hotkey)
+	cfg.ViewMode = validViewMode(stored.ViewMode)
 	if stored.AlwaysOnTop != nil {
 		cfg.AlwaysOnTop = *stored.AlwaysOnTop
 	}
