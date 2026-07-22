@@ -242,6 +242,16 @@ headless HTTP server (no native GUI).
   the icons are re-extracted, not just rescaled. The extraction size is part of the
   icon cache key, so each resolution caches separately and going back to one already
   seen is free.
+- **Icon cache invalidation.** An entry is kept with a **stamp** of the file it was
+  taken from (modification time + size), so replacing a file — or retargeting a
+  shortcut, which rewrites the `.lnk` — is noticed and re-extracted. It does *not*
+  follow a shortcut to its target, so an `.exe` that changed its own icon while the
+  `.lnk` was left alone still shows the old one: resolving every `.lnk` on every
+  listing is a COM call per item, which is the reason this cache exists. Renaming,
+  moving or deleting calls **`forget`**, which drops the entries for those paths *and
+  anything under them* — a folder takes its contents with it. Without that the old
+  paths would sit in the map for the life of the process, and a reused name would be
+  answered from a stale entry.
 - **One instance at a time.** `application.Options.SingleInstance` holds a named lock
   (`singleInstanceID` in `main.go` — a Windows mutex name, so it must stay stable). A
   second koba notifies the first and exits; the first answers by **showing its window**,
@@ -373,7 +383,7 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   on collisions, though: it takes a free name from `uniquePath` instead of failing,
   since copying into the folder an item already lives in is how a file gets
   duplicated. Everything else
-  (icon cache, `warm`, `rootDir`, `moveOne`, `copyOne`, `copyTree`, `validatePath`,
+  (icon cache, `warm`, `forget`, `rootDir`, `moveOne`, `copyOne`, `copyTree`, `validatePath`,
   `registerDropped`, `dropDestination`,
   `migrateLegacyApps`, `displayName`, the
   `validName`/`uniquePath`/`pathsEqual`/`isSubPath` helpers) is unexported so it is

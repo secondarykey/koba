@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -81,7 +82,14 @@ type KobaService struct {
 	appsSize       WindowSize // remembered geometry, per layout
 	filesSize      WindowSize
 	lineWidth      int
-	icons          map[string]string // "pixels|path" -> PNG data URL cache
+	icons          map[string]cachedIcon // iconKey -> extracted artwork
+}
+
+// cachedIcon is one extraction, kept with the stamp of the file it was taken
+// from so a replaced file is noticed rather than answered from the cache.
+type cachedIcon struct {
+	icon  string // PNG data URL, empty when extraction failed
+	stamp string // see iconStamp
 }
 
 // NewKobaService creates the service from the stored configuration.
@@ -99,7 +107,7 @@ func NewKobaService(cfg Config) *KobaService {
 		appsSize:       validWindowSize(cfg.AppsSize),
 		filesSize:      validWindowSize(cfg.FilesSize),
 		lineWidth:      validWindowSize(WindowSize{Width: cfg.LineWidth}).Width,
-		icons:          make(map[string]string),
+		icons:          make(map[string]cachedIcon),
 	}
 }
 
@@ -516,7 +524,7 @@ func (s *KobaService) SetRoot(path string) (string, error) {
 	s.root = abs
 	// Icons are cached by path, and the paths under the old root are gone from
 	// the UI — drop the lot rather than let a stale tree accumulate.
-	s.icons = make(map[string]string)
+	s.icons = make(map[string]cachedIcon)
 	s.mu.Unlock()
 
 	if err := s.persist(); err != nil {
@@ -580,7 +588,7 @@ func (s *KobaService) listDir(dir string) ([]Entry, error) {
 		entries = append(entries, Entry{
 			Name:  displayName(name),
 			Path:  full,
-			Icon:  s.icon(full),
+			Icon:  s.icon(full, item),
 			IsDir: item.IsDir(),
 		})
 	}
@@ -706,7 +714,11 @@ func (s *KobaService) Rename(path, newName string) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	return os.Rename(path, dest)
+	if err := os.Rename(path, dest); err != nil {
+		return err
+	}
+	s.forget(path) // nothing lives at the old name now
+	return nil
 }
 
 // Move moves the given items into destDir. Everything stays inside the working
@@ -759,7 +771,11 @@ func (s *KobaService) moveOne(srcPath, destDir string) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	return os.Rename(srcPath, dest)
+	if err := os.Rename(srcPath, dest); err != nil {
+		return err
+	}
+	s.forget(srcPath) // a folder takes its contents' entries with it
+	return nil
 }
 
 // Copy duplicates the given items into destDir. Everything stays inside the
@@ -881,6 +897,7 @@ func (s *KobaService) Delete(paths []string) error {
 	if err := deleteToRecycleBin(paths); err != nil {
 		return fmt.Errorf("delete: %w", err)
 	}
+	s.forget(paths...)
 	return nil
 }
 
@@ -994,14 +1011,26 @@ func (s *KobaService) validatePath(path string) error {
 
 // icon returns the cached icon for path at the current icon size, extracting
 // and caching it on first use.
-func (s *KobaService) icon(path string) string {
+// icon returns the item's artwork, extracting it only when the cache has
+// nothing for the file *as it is now*. The entry carries the modification time
+// and size it was taken from, so replacing a file — or retargeting a shortcut,
+// which rewrites the .lnk — produces a different stamp and a fresh extraction.
+// Without that the cache was permanent per path and the old picture stayed
+// forever.
+//
+// It does not follow a shortcut to its target: an .exe that changed its own
+// icon while the .lnk stayed untouched still shows the old one until something
+// touches the shortcut. Resolving every .lnk on every listing costs a COM call
+// per item, which is the whole reason this cache exists.
+func (s *KobaService) icon(path string, entry fs.DirEntry) string {
 	size := s.iconPixels()
-	key := fmt.Sprintf("%d|%s", size, path)
+	key := iconKey(size, path)
+	stamp := iconStamp(entry)
 
 	s.mu.Lock()
-	if cached, ok := s.icons[key]; ok {
+	if cached, ok := s.icons[key]; ok && cached.stamp == stamp {
 		s.mu.Unlock()
-		return cached
+		return cached.icon
 	}
 	s.mu.Unlock()
 
@@ -1011,9 +1040,63 @@ func (s *KobaService) icon(path string) string {
 	}
 
 	s.mu.Lock()
-	s.icons[key] = data
+	s.icons[key] = cachedIcon{icon: data, stamp: stamp}
 	s.mu.Unlock()
 	return data
+}
+
+// iconKey is how an extraction is filed: by size as well as path, so each
+// resolution caches separately and going back to one already seen is free.
+func iconKey(size int, path string) string {
+	return fmt.Sprintf("%d|%s", size, path)
+}
+
+// iconStamp identifies the file's current contents closely enough to notice it
+// being replaced. An unreadable entry stamps as empty, which never matches a
+// cached one, so it is simply re-extracted.
+func iconStamp(entry fs.DirEntry) string {
+	if entry == nil {
+		return ""
+	}
+	info, err := entry.Info()
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%d:%d", info.ModTime().UnixNano(), info.Size())
+}
+
+// forget drops the cached artwork for paths that are about to stop existing —
+// renamed, moved or deleted. Nothing would ask for them again, but the entries
+// would sit in the map for the life of the process, and a path that came back
+// (a name reused) would be answered from a stale entry.
+//
+// Directories take their contents with them, so anything *under* a path goes
+// too. That means walking the map, which is why this is called once per
+// operation rather than once per file.
+func (s *KobaService) forget(paths ...string) {
+	if len(paths) == 0 {
+		return
+	}
+	gone := make([]string, 0, len(paths))
+	for _, path := range paths {
+		gone = append(gone, strings.ToLower(filepath.Clean(path)))
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key := range s.icons {
+		sep := strings.IndexByte(key, '|')
+		if sep < 0 {
+			continue
+		}
+		cached := strings.ToLower(key[sep+1:])
+		for _, path := range gone {
+			if isSubPath(path, cached) { // true for the path itself as well
+				delete(s.icons, key)
+				break
+			}
+		}
+	}
 }
 
 // validName rejects empty names and names containing characters that are
