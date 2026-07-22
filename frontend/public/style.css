@@ -555,16 +555,17 @@ body {
   outline: none; /* the active item shows selection instead of a focus ring */
 }
 
-/* --- Line mode (Apps only) ---
+/* --- The Line tab ---
    The launcher stripped to one non-wrapping row, with the bottom bar gone
-   (App.tsx drops it) and the window shrunk to fit. Files keeps the tiled
-   layout, so all of this is scoped to .apps-layout.
+   (App.tsx drops it) and the window shrunk to fit. Line shows what Apps shows,
+   so it is the same markup: App.tsx adds .line-layout beside .apps-layout and
+   everything below is the difference between the two. Files is never either.
 
    The cursor does not travel along the strip: it stays in the middle and the
    row slides underneath, so whatever is centred is what runs. The row is
    translated (App.tsx sets the offset) rather than scrolled, which is why
    nothing here scrolls. */
-:root[data-view-mode="line"] .apps-layout .grid-wrap {
+.line-layout .grid-wrap {
   /* The gutters are what is left to grab the window by, and the right-hand
      one is where the category pull-tab sits. Items slide through them: the
      clip is at the padding edge, so only the top and bottom stay clear. */
@@ -572,7 +573,7 @@ body {
   overflow: hidden;
 }
 
-:root[data-view-mode="line"] .apps-layout .grid {
+.line-layout .grid {
   display: flex;
   flex-wrap: nowrap;
   gap: 8px;
@@ -587,40 +588,42 @@ body {
 /* The frame in which the centre is moved back into the home copy. The tile it
    lands on is identical, so with the transition off the swap cannot be seen —
    left on, the row would slide a whole list back. */
-:root[data-view-mode="line"] .apps-layout .grid[data-no-slide] {
+.line-layout .grid[data-no-slide] {
   transition: none;
 }
 
 /* Only the centre is a candidate to run; the rest are context. Transforms do
    not affect layout, so the row's measured height — which the window is sized
    from — stays the height of a full-size tile. */
-:root[data-view-mode="line"] .apps-layout .item:not(.is-active):not(.is-launching) {
+.line-layout .item:not(.is-active):not(.is-launching) {
   opacity: 0.5;
   transform: scale(0.92);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root[data-view-mode="line"] .apps-layout .grid {
+  .line-layout .grid {
     transition: none;
   }
-  :root[data-view-mode="line"] .apps-layout .item:not(.is-active):not(.is-launching) {
+  .line-layout .item:not(.is-active):not(.is-launching) {
     transform: none;
   }
 }
 
-/* Grid tracks sized the tiles in tile mode; as flex items they need it said —
+/* Grid tracks sized the tiles in the tiled grids; as flex items they need it said —
    including `min-width: 0`, without which a flex item refuses to go below its
    content's own minimum. The label is a nowrap line, so that minimum is the
    whole name: a long title stretched its tile into a rectangle instead of
    being ellipsised. */
-:root[data-view-mode="line"] .apps-layout .grid > li {
+.line-layout .grid > li {
   flex: 0 0 var(--tile);
   min-width: 0;
 }
 
 /* No room for an overlay button over a single row, and adding a shortcut is a
-   setup job — switch back to tile for it. */
-:root[data-view-mode="line"] .apps-layout .fab {
+   setup job — switch to Apps for it. The category panel's + goes the same way:
+   its prompt is a modal, and a window one row tall is nowhere to put one. */
+.line-layout .fab,
+.line-layout .catlist-add {
   display: none;
 }
 

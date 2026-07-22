@@ -48,10 +48,11 @@ type KobaService struct {
 	// onIconsChanged is the same for either icon setting. May be nil.
 	onIconsChanged func(size string)
 
-	// onViewModeChanged tells the launcher window to re-lay-out. The window
-	// resizing that goes with it is the frontend's job, not main's: only the
-	// page can measure how tall one row of icons actually is. May be nil.
-	onViewModeChanged func(mode string)
+	// onLineTabChanged tells the launcher window that the Line tab has been
+	// switched on or off, so it can add or drop it. The window resizing that
+	// follows is the frontend's job, not main's: only the page can measure how
+	// tall one row of icons actually is. May be nil.
+	onLineTabChanged func(on bool)
 
 	// onActivationChanged tells the launcher window that single/double click
 	// has been switched. May be nil.
@@ -76,8 +77,8 @@ type KobaService struct {
 	alwaysOnTop    bool       // launcher floats above other windows
 	transparent    bool       // desktop shows through the launcher's panel
 	hotkey         string     // global show/hide shortcut
-	viewMode       string     // how Apps is laid out: tile or line
-	hideOnBlur     bool       // Line strip disappears when it loses focus
+	lineTab        bool       // the Line strip is offered as a tab
+	hideOnBlur     bool       // the Line tab disappears when it loses focus
 	activation     string     // what opens an item: double or single click
 	appsSize       WindowSize // remembered geometry, per layout
 	filesSize      WindowSize
@@ -101,7 +102,7 @@ func NewKobaService(cfg Config) *KobaService {
 		alwaysOnTop:    cfg.AlwaysOnTop,
 		transparent:    cfg.Transparent,
 		hotkey:         validHotkey(cfg.Hotkey),
-		viewMode:       validViewMode(cfg.ViewMode),
+		lineTab:        cfg.LineTab,
 		hideOnBlur:     cfg.HideOnBlur,
 		activation:     validActivation(cfg.Activation),
 		appsSize:       validWindowSize(cfg.AppsSize),
@@ -154,32 +155,30 @@ func (s *KobaService) SetTransparent(on bool) error {
 	return s.persist()
 }
 
-// ViewMode returns how the Apps grid is laid out: tile or line.
-func (s *KobaService) ViewMode() string {
+// LineTab reports whether the Line strip is offered as a tab. Line shows the
+// same shortcuts Apps does, as one endless row instead of a grid; it is a third
+// tab rather than a mode Apps is put into, so Apps and Files keep their editing
+// layouts whether or not it is on.
+func (s *KobaService) LineTab() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.viewMode
+	return s.lineTab
 }
 
-// SetViewMode switches between the tile grid and the single-row launcher and
-// persists it. Unrecognised names fall back to tile rather than erroring, for
-// the same reason SetIconSize does: the frontend has no layout for anything
-// else, so a bad value must not be able to wedge the window.
-func (s *KobaService) SetViewMode(mode string) (string, error) {
-	mode = validViewMode(mode)
-
+// SetLineTab adds or drops the Line tab and persists it.
+func (s *KobaService) SetLineTab(on bool) error {
 	s.mu.Lock()
-	unchanged := s.viewMode == mode
-	s.viewMode = mode
+	unchanged := s.lineTab == on
+	s.lineTab = on
 	s.mu.Unlock()
 
 	if err := s.persist(); err != nil {
-		return mode, err
+		return err
 	}
-	if !unchanged && s.onViewModeChanged != nil {
-		s.onViewModeChanged(mode)
+	if !unchanged && s.onLineTabChanged != nil {
+		s.onLineTabChanged(on)
 	}
-	return mode, nil
+	return nil
 }
 
 // WindowSize returns the geometry remembered for a layout, or a zero size when
@@ -236,8 +235,9 @@ func (s *KobaService) Activation() string {
 }
 
 // SetActivation changes whether a single click opens an item and persists it.
-// Unrecognised names fall back to double for the same reason SetViewMode falls
-// back to tile: the frontend only knows the two.
+// Unrecognised names fall back to double for the same reason SetIconSize falls
+// back to medium: the frontend only knows the two, so a bad value must not be
+// able to wedge the grid.
 func (s *KobaService) SetActivation(mode string) (string, error) {
 	mode = validActivation(mode)
 
@@ -412,7 +412,7 @@ func (s *KobaService) persist() error {
 		AlwaysOnTop:    s.alwaysOnTop,
 		Transparent:    s.transparent,
 		Hotkey:         s.hotkey,
-		ViewMode:       s.viewMode,
+		LineTab:        s.lineTab,
 		HideOnBlur:     s.hideOnBlur,
 		Activation:     s.activation,
 		AppsSize:       s.appsSize,

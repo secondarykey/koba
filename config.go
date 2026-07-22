@@ -30,10 +30,10 @@ type Config struct {
 	Transparent bool `json:"transparent"`
 	// Hotkey is the global shortcut that shows/hides the launcher.
 	Hotkey string `json:"hotkey"`
-	// ViewMode is how Apps is laid out: ViewModeTile or ViewModeLine.
-	ViewMode string `json:"viewMode"`
+	// LineTab is whether the Line strip is offered as a tab of its own.
+	LineTab bool `json:"lineTab"`
 	// HideOnBlur hides the launcher as soon as it stops being the focused
-	// window. It applies to the Line strip only — see SetHideOnBlur. Unlike
+	// window. It applies to the Line tab only — see SetHideOnBlur. Unlike
 	// AlwaysOnTop and Transparent this defaults to *off*, so a plain bool says
 	// everything: absent and false mean the same thing.
 	HideOnBlur bool `json:"hideOnBlur"`
@@ -103,26 +103,11 @@ func validActivation(mode string) string {
 	return ActivationDouble
 }
 
-// How the Apps grid is laid out. Tile is what koba has always drawn: icons
-// wrapping into as many rows as the window has room for. Line is the launcher
-// stripped to a single non-wrapping row with no bottom bar — the window shrinks
-// to that one row, which is the whole point of it.
-//
-// The mode is about Apps. Files keeps its Explorer layout either way: it is a
-// file browser, and one row of it would be useless.
-const (
-	ViewModeTile = "tile"
-	ViewModeLine = "line"
-)
-
-// validViewMode falls back to tile for anything unrecognised, including the
-// empty string a config written before this setting existed will have.
-func validViewMode(mode string) string {
-	if mode == ViewModeLine {
-		return ViewModeLine
-	}
-	return ViewModeTile
-}
+// Line used to be a *mode* the Apps grid was put into, stored as
+// `"viewMode": "line"`. It is a tab of its own now, so the setting is the
+// boolean LineTab — but it means the same thing to whoever set it (they wanted
+// the strip), and this is the string that says they did.
+const legacyViewModeLine = "line"
 
 // defaultHotkey is the global shortcut koba ships with.
 const defaultHotkey = "Ctrl+Alt+K"
@@ -330,7 +315,6 @@ func loadConfig() (Config, error) {
 		AlwaysOnTop:    true,
 		Transparent:    true,
 		Hotkey:         defaultHotkey,
-		ViewMode:       ViewModeTile,
 		Activation:     ActivationDouble,
 	}
 
@@ -353,6 +337,10 @@ func loadConfig() (Config, error) {
 		Config
 		AlwaysOnTop *bool `json:"alwaysOnTop"`
 		Transparent *bool `json:"transparent"`
+		// LineTab defaults to off, so a plain bool would say enough — except
+		// that "absent" is what tells us to look at the setting it replaced.
+		LineTab  *bool  `json:"lineTab"`
+		ViewMode string `json:"viewMode"` // replaced by LineTab; see below
 	}
 	if err := json.Unmarshal(data, &stored); err != nil {
 		return cfg, fmt.Errorf("parse %s: %w", path, err)
@@ -363,7 +351,14 @@ func loadConfig() (Config, error) {
 	cfg.IconSize = validIconSize(stored.IconSize)
 	cfg.IconResolution = validIconResolution(stored.IconResolution)
 	cfg.Hotkey = validHotkey(stored.Hotkey)
-	cfg.ViewMode = validViewMode(stored.ViewMode)
+	// A config written while Line was a view mode still asks for the strip, so
+	// honour it — but only when the setting that replaced it is absent, or
+	// switching Line off would be undone on every load.
+	if stored.LineTab != nil {
+		cfg.LineTab = *stored.LineTab
+	} else {
+		cfg.LineTab = stored.ViewMode == legacyViewModeLine
+	}
 	cfg.HideOnBlur = stored.HideOnBlur
 	cfg.Activation = validActivation(stored.Activation)
 	cfg.AppsSize = validWindowSize(stored.AppsSize)

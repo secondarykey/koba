@@ -193,12 +193,13 @@ func main() {
 		app.Event.Emit("koba:iconschanged", size)
 	}
 
-	// Line mode strips the launcher to a single row and shrinks the window to
-	// it. The resizing is left to the frontend (Window.SetSize from JS): only
-	// the page can measure how tall one row of the current icon tier is, and
-	// duplicating that arithmetic here would be a second copy of style.css.
-	koba.onViewModeChanged = func(mode string) {
-		app.Event.Emit("koba:viewmodechanged", mode)
+	// The Line tab is the launcher stripped to a single row, and the window
+	// shrinks to that row. The resizing is left to the frontend (Window.SetSize
+	// from JS): only the page can measure how tall one row of the current icon
+	// tier is, and duplicating that arithmetic here would be a second copy of
+	// style.css.
+	koba.onLineTabChanged = func(on bool) {
+		app.Event.Emit("koba:linetabchanged", on)
 	}
 
 	// Single or double click to open: purely how the grid reads a mouse event.
@@ -307,7 +308,7 @@ func main() {
 
 	// "Hide when it loses focus". The event is only emitted when the setting is
 	// on, so the frontend has nothing to keep in sync; it applies the rest of
-	// the rule (the Line strip only, and not while already hidden), since the
+	// the rule (the Line tab only, and not while already hidden), since the
 	// tab is something only it knows. Hiding goes through the frontend anyway,
 	// so that it can play the exit animation.
 	win.OnWindowEvent(events.Common.WindowLostFocus, func(*application.WindowEvent) {

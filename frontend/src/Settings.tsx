@@ -11,12 +11,6 @@ const ICON_SIZES = [
   { value: 'large', label: 'Large', px: 72 },
 ]
 
-// Must match the view modes in config.go.
-const VIEW_MODES = [
-  { value: 'tile', label: 'Tile', help: 'Icons wrap into as many rows as the window has room for.' },
-  { value: 'line', label: 'Line', help: 'Apps becomes one row and the window shrinks to it.' },
-]
-
 // Must match the activation modes in config.go.
 const ACTIVATIONS = [
   { value: 'double', label: 'Double click' },
@@ -106,8 +100,8 @@ export default function Settings() {
   const [draft, setDraft] = useState('')
   const [saved, setSaved] = useState('')
   const [fallback, setFallback] = useState('')
-  const [viewMode, setViewMode] = useState('')
-  const [savedViewMode, setSavedViewMode] = useState('')
+  const [lineTab, setLineTab] = useState(false)
+  const [savedLineTab, setSavedLineTab] = useState(false)
   const [hideOnBlur, setHideOnBlur] = useState(false)
   const [savedHideOnBlur, setSavedHideOnBlur] = useState(false)
   const [activation, setActivation] = useState('')
@@ -131,7 +125,7 @@ export default function Settings() {
   useEffect(() => {
     KobaService.Root().then((r) => { setDraft(r); setSaved(r) })
     KobaService.DefaultRoot().then(setFallback).catch(() => {})
-    KobaService.ViewMode().then((m) => { setViewMode(m); setSavedViewMode(m) })
+    KobaService.LineTab().then((v) => { setLineTab(v); setSavedLineTab(v) })
     KobaService.HideOnBlur().then((v) => { setHideOnBlur(v); setSavedHideOnBlur(v) })
     KobaService.Activation().then((a) => { setActivation(a); setSavedActivation(a) })
     KobaService.IconSize().then((s) => { setIconSize(s); setSavedIconSize(s) })
@@ -197,10 +191,9 @@ export default function Settings() {
   const save = useCallback(async () => {
     setBusy(true)
     try {
-      if (viewMode !== savedViewMode) {
-        const applied = await KobaService.SetViewMode(viewMode)
-        setViewMode(applied)
-        setSavedViewMode(applied)
+      if (lineTab !== savedLineTab) {
+        await KobaService.SetLineTab(lineTab)
+        setSavedLineTab(lineTab)
       }
       if (activation !== savedActivation) {
         const applied = await KobaService.SetActivation(activation)
@@ -249,14 +242,14 @@ export default function Settings() {
     } finally {
       setBusy(false)
     }
-  }, [draft, saved, viewMode, savedViewMode, hideOnBlur, savedHideOnBlur,
+  }, [draft, saved, lineTab, savedLineTab, hideOnBlur, savedHideOnBlur,
       activation, savedActivation,
       iconSize, savedIconSize,
       resolution, savedResolution,
       onTop, savedOnTop, transparent, savedTransparent, hotkey, hotkeyDirty])
 
   const displayDirty =
-    viewMode !== savedViewMode ||
+    lineTab !== savedLineTab ||
     hideOnBlur !== savedHideOnBlur ||
     activation !== savedActivation ||
     iconSize !== savedIconSize ||
@@ -297,30 +290,23 @@ export default function Settings() {
         {pane === 'display' && (
           <>
             <section className="setting">
-              <label>View mode</label>
+              <label>Line tab</label>
+              <Toggle
+                id="setting-linetab"
+                checked={lineTab}
+                onChange={(v) => { setLineTab(v); touch() }}
+              >
+                Show the Line tab
+              </Toggle>
               <p className="setting-help">
-                How the <b>Apps</b> tab is laid out. Files keeps its Explorer layout
-                either way.
+                A third tab beside <b>Apps</b> and <b>Files</b>, showing the same
+                shortcuts Apps does as one endless row, with the window shrunk to
+                it. The launcher opens on it. Apps and Files are unaffected — they
+                are where shortcuts and files are organised.
               </p>
-              <div className="size-picker">
-                {VIEW_MODES.map((m) => (
-                  <button
-                    key={m.value}
-                    type="button"
-                    className={`size-option res-option${viewMode === m.value ? ' is-selected' : ''}`}
-                    aria-pressed={viewMode === m.value}
-                    onClick={() => { setViewMode(m.value); touch() }}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
               <p className="setting-note">
-                {VIEW_MODES.find((m) => m.value === viewMode)?.help}
-                {viewMode === 'line' && (
-                  <> There is no bottom bar in Line: <code>Ctrl+←/→</code> switches tab,
-                  and the hotkey or the tray hides the window.</>
-                )}
+                There is no bottom bar in Line: <code>Ctrl+←/→</code> reaches the
+                other tabs, and the hotkey or the tray hides the window.
               </p>
               <Toggle
                 id="setting-hideonblur"
@@ -331,9 +317,9 @@ export default function Settings() {
               </Toggle>
               <p className="setting-help">
                 The strip puts itself away the moment you click something else. Line
-                only — in Tile the picker behind the <b>+</b>, the properties sheet and
-                a drag starting in Explorer all take the focus, and a window that
-                vanished for those would be unusable.
+                only — on Apps and Files the picker behind the <b>+</b>, the properties
+                sheet and a drag starting in Explorer all take the focus, and a window
+                that vanished for those would be unusable.
               </p>
             </section>
 

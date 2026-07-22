@@ -15,7 +15,10 @@ generated bindings. The same Go binary can also be built in **server mode** as a
 headless HTTP server (no native GUI).
 
 ### Current behaviour (launcher UX)
-- **Two tabs.** `Apps` shows a shortcut grid; `Files` is an Explorer-style browser.
+- **Tabs.** `Apps` shows a shortcut grid; `Files` is an Explorer-style browser; **`Line`**
+  is a third tab, present only when the setting offers it, showing what Apps shows as a
+  single row (see below). Apps and Files are the **editing** surfaces and are always
+  there — Line is added beside them, never in place of either.
   There is **no refresh button**: the list reloads every time the window is revealed
   (`reveal()`) and whenever a tab is clicked, including the already-active one — a
   plain `setTab` to the same value would otherwise change no state and not reload.
@@ -36,19 +39,27 @@ headless HTTP server (no native GUI).
   covering the icons. One the user opened — the pull-tab, or clicking a category —
   is theirs and stays. A category's grid shows only the
   shortcuts (sub-dirs are categories, not grid items). `.lnk` extensions are hidden.
-- **View mode: Tile / Line.** Tile is the wrapping grid koba has always drawn. **Line**
-  strips Apps to a single non-wrapping row, drops the bottom bar entirely (tabs,
-  breadcrumbs, ✕) and **shrinks the window to that row** — the mode is the strip, not
-  a style applied to a normal window. **Files is exempt**: it keeps its Explorer layout
-  either way, since one row of a file browser is useless, so the window follows the
-  *pair* (mode, tab) — see **Window size** below. What is left in Line reaches the same places: `Ctrl+←/→`
-  for the tabs (Files brings the bar back with it), the hotkey or the tray to hide, and
-  the strip's own padding to drag the window; the `+` is hidden, since adding a
-  shortcut is a setup job. **The strip has no ends.** The list is rendered several
+- **The Line tab** (`lineTab`, off by default). A **tab, not a mode**: Line strips the
+  launcher to a single non-wrapping row, drops the bottom bar entirely (tabs,
+  breadcrumbs, ✕) and **shrinks the window to that row**, while Apps and Files carry on
+  being the grid and the browser they always were. It was a view mode that Apps was put
+  into, which made the two inseparable — turning the strip on took the Apps grid away,
+  and the window had to follow the *pair* (mode, tab). Now each tab is one layout and
+  the window follows the tab. What Line lists is what Apps lists: the selected
+  category's shortcuts, `selectedCat` shared between them, so `Ctrl+↑/↓` cycles
+  categories on both. The strip reaches the same places the bar would: `Ctrl+←/→` for
+  the other tabs (which bring the bar back with them), the hotkey or the tray to hide,
+  and the strip's own padding to drag the window. Both `+` buttons are hidden — adding
+  a shortcut or a category is a setup job, and the category prompt is a modal with
+  nowhere to go in a window one row tall. Line is where the launcher **opens**: every
+  `reveal()` switches to it, and so does turning the setting on. `reveal()` uses
+  `setTab` rather than `selectTab` so the category survives between visits; an explicit
+  switch **to Apps** still resets to the root, since that is the tab you go to in order
+  to work on the tree. **The strip has no ends.** The list is rendered several
   times over (`copies`, always odd; short lists get more, or a wide window would see
   past the flanking ones), so there is always another icon coming into view and `←`/`→`
-  simply keep going. Tile keeps hard ends, where past-the-end would have meant another
-  row. Two indices are needed for this: `centreSlot` says which *rendered tile* is in
+  simply keep going. The tiled grids keep hard ends, where past-the-end would have meant
+  another row. Two indices are needed for this: `centreSlot` says which *rendered tile* is in
   the middle — which copy as well as which item — and `activeIndex` the item alone;
   only the tile under the centre is `is-active`, not its look-alikes. Stepping off the
   home copy lets the row keep sliding the way it was going, and the centre is then put
@@ -69,14 +80,17 @@ headless HTTP server (no native GUI).
   with the window and with the panel. The **wheel walks the strip** rather than
   scrolling it, accumulating deltas so a trackpad steps like a notch: with the row
   translated there is nothing to scroll, and icons that moved without the selection
-  would break the one rule of the mode.
-  **Hide when it loses focus** (off by default) belongs to this mode: Go emits
+  would break the one rule of the mode. `style.css` keys all of this off a
+  **`.line-layout` class** on the same `<main>` Apps renders — the two share their
+  markup, and the class is the difference — rather than an attribute on `<html>`: what
+  is on screen is now the tab, and nothing outside the tab needs to know.
+  **Hide when it loses focus** (off by default) belongs to this tab: Go emits
   `koba:blur` from `WindowLostFocus` *only while the setting is on*, so nothing has to
   be kept in sync, and the frontend applies the rest — the **strip only**, and not
-  while already hidden. Tile is excluded on purpose, since that is where the things
-  that legitimately take focus live (the native picker behind the `+`, the properties
-  sheet, a drag starting in Explorer); a window that vanished for those would be
-  unusable rather than tidy. The **resize lives in the frontend** (`Window.SetSize` from
+  while already hidden. Apps and Files are excluded on purpose, since that is where the
+  things that legitimately take focus live (the native picker behind the `+`, the
+  properties sheet, a drag starting in Explorer); a window that vanished for those would
+  be unusable rather than tidy. The **resize lives in the frontend** (`Window.SetSize` from
   JS), not in `main`: only the page can measure how tall a row of the current icon tier
   is, and Go would need a second copy of `style.css`'s arithmetic. It measures the row
   itself rather than the scroller around it — `.grid-wrap` is stretched to the window,
@@ -84,8 +98,8 @@ headless HTTP server (no native GUI).
   too tall could never shrink back. `LAUNCHER_MIN_WIDTH`/`_MIN_HEIGHT` in
   `App.tsx` restate `main.go`'s numbers because `SetMinSize` takes both dimensions and
   nothing can ask what they were.
-- **Window size, per layout.** The pair (mode, tab) collapses to one of three **layouts**
-  — `apps`, `files`, `line` — and each remembers its own geometry (`appsSize`,
+- **Window size, per layout.** Each tab is one **layout** — `apps`, `files`, `line` —
+  and each remembers its own geometry (`appsSize`,
   `filesSize`, `lineWidth` in the config). They are different things to look at: a
   launcher grid wants to be short and wide, a file browser tall. Switching layout
   applies the saved size; resizing stores it against the layout on screen, **debounced**
@@ -96,7 +110,7 @@ headless HTTP server (no native GUI).
   showing `main.go`'s 1000×442. Restoring is **all** in the frontend, not split with
   `main`: only the page knows which layout is up, and it has to measure the strip in any
   case. The window starts hidden, so the resize this costs at startup is never seen.
-  The resize is **animated** (`applySize`, `RESIZE_MS`): switching mode changes the
+  The resize is **animated** (`applySize`, `RESIZE_MS`): switching tab changes the
   launcher's shape, and a window that jumps from a panel to a strip reads as a *new*
   window rather than the same one changing. A native window has no CSS transition, so
   each frame is its own `SetSize`, followed by a `Center()` — sizing alone grows the
@@ -133,8 +147,9 @@ headless HTTP server (no native GUI).
 - **Keyboard grid.** The grid is fully keyboard-driven: arrows move the active item,
   `Enter` runs it, `Home`/`End` jump to ends; on each list change the first item becomes
   active and the grid takes focus. **`Ctrl`+arrows are window-level** instead: `Ctrl+←/→`
-  switch tab, `Ctrl+↑/↓` cycle Apps categories. Both live in one `window` keydown
-  listener (`navRef` keeps it free of stale state); the grid handler ignores any arrow
+  walk the tabs, `Ctrl+↑/↓` cycle the categories on Line and Apps alike. Both live in one
+  `window` keydown listener (`navRef` keeps it free of stale state, the tab list
+  included, since Line comes and goes); the grid handler ignores any arrow
   pressed with a modifier so the two never both act.
 - **Drag & drop registration.** Dropping files onto the window registers them: `.lnk` →
   `Apps/`, others → `Files/` (or the currently-open Files sub-dir). Duplicates error.
@@ -198,12 +213,12 @@ headless HTTP server (no native GUI).
   Shortcuts are **moved between categories by dragging** them onto a category in the
   panel; dragging over the closed pull-tab opens the panel mid-drag. A drop back into
   the item's own directory is a no-op rather than an error.
-  **`Ctrl+V` is scoped to the tab** (one window-level `paste` listener): on Apps it
-  runs the active app with the clipboard text as its first argument (→ `RunWith`),
+  **`Ctrl+V` is scoped to the tab** (one window-level `paste` listener): on Line and Apps
+  it runs the active app with the clipboard text as its first argument (→ `RunWith`),
   so "copy full path" in Files then paste onto an editor opens that file; on Files it
   completes a cut. Suppressed while a rename/modal is up.
 - **Settings.** The tray's **Settings...** opens a *second window* — framed and opaque,
-  unlike the launcher — split into three panes: **Display** (view mode, hide-on-blur,
+  unlike the launcher — split into three panes: **Display** (the Line tab, hide-on-blur,
   activation, icon size, icon resolution, always-on-top, transparency), **Hotkey** (the global show/hide combination) and
   **Directory** (the working directory). It
   shares the frontend bundle and is selected by the `?window=settings` query. **One
@@ -386,7 +401,7 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `List`, `ListDir`, `Open`,
   `IconSize`, `SetIconSize`, `IconResolution`, `SetIconResolution`, `IconResolutions`,
   `RecommendedIconResolution`, `AlwaysOnTop`, `SetAlwaysOnTop`, `Transparent`,
-  `SetTransparent`, `ViewMode`, `SetViewMode`, `HideOnBlur`, `SetHideOnBlur`, `Activation`, `SetActivation`, `WindowSize`, `SetWindowSize`, `Hotkey`, `DefaultHotkey`, `SetHotkey`, plus the Explorer/launch operations `Rename`, `Move`, `Copy`, `CreateFolder`,
+  `SetTransparent`, `LineTab`, `SetLineTab`, `HideOnBlur`, `SetHideOnBlur`, `Activation`, `SetActivation`, `WindowSize`, `SetWindowSize`, `Hotkey`, `DefaultHotkey`, `SetHotkey`, plus the Explorer/launch operations `Rename`, `Move`, `Copy`, `CreateFolder`,
   `Delete`, `CopyToClipboard`, `CopyText`, `Properties`, `RunWith`, `AddShortcut`.
   `Move`, `Copy`, `Delete`
   and `CopyToClipboard` take **slices** (the Files grid is multi-select) and differ in
@@ -413,10 +428,10 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   mutex and every path is built from `rootDir()` rather than the field — reading
   `s.root` directly outside that accessor is a bug. `SetRoot` also empties the icon
   cache, since none of the cached paths are on screen any more.
-- `config.go` — the persisted `Config` (working directory, view mode, hide-on-blur, activation, per-layout window sizes, icon size tier,
+- `config.go` — the persisted `Config` (working directory, the Line tab, hide-on-blur, activation, per-layout window sizes, icon size tier,
   icon resolution, always-on-top, transparency, global hotkey), stored as
   JSON under `os.UserConfigDir()/koba/config.json`, plus the `iconTierCSSPixels` and
-  `iconResolutions` tables, `recommendedIconResolution`, `validViewMode`, `validActivation`, `validWindowSize`, and
+  `iconResolutions` tables, `recommendedIconResolution`, `validActivation`, `validWindowSize`, and
   `normalizeHotkey` / `validHotkey`.
   Loading is deliberately forgiving:
   a missing, unreadable, or malformed file yields the default root plus an error the

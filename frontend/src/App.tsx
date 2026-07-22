@@ -19,17 +19,20 @@ function columnCount(grid: HTMLElement): number {
   return Math.max(1, cols)
 }
 
-type Tab = 'Apps' | 'Files'
-const TABS: Tab[] = ['Apps', 'Files']
-
-// How Apps is laid out. Must match the constants in config.go.
-type ViewMode = 'tile' | 'line'
+// Line shows what Apps shows — the selected category's shortcuts — as one
+// endless row instead of a grid. It is a tab rather than a mode Apps is put
+// into: Apps and Files are the editing surfaces and are always there, and Line
+// is the launcher, added beside them when the setting offers it. It comes
+// first because that is where the window opens.
+type Tab = 'Line' | 'Apps' | 'Files'
+const TABS_WITH_LINE: Tab[] = ['Line', 'Apps', 'Files']
+const TABS_PLAIN: Tab[] = ['Apps', 'Files']
 
 // What opens an item with the mouse. Must match the constants in config.go.
 type Activation = 'double' | 'single'
 
-// Which layout the window is sized for. The pair (view mode, tab) collapses to
-// one of these; the names must match the Layout* constants in config.go.
+// Which layout the window is sized for — one per tab; the names must match the
+// Layout* constants in config.go.
 type Layout = 'apps' | 'files' | 'line'
 
 // The size floor, restated from main.go's MinWidth / minLauncherHeight: the
@@ -94,8 +97,8 @@ function App() {
   const [selectedCat, setSelectedCat] = useState<string>('')  // selected category path
   const [catsOpen, setCatsOpen] = useState<boolean>(false)    // category panel collapsed by default
 
-  // 'line' squashes Apps to a single row; Files stays tiled either way.
-  const [viewMode, setViewMode] = useState<ViewMode>('tile')
+  // Whether the Line tab is offered at all — the setting, not the tab in use.
+  const [lineTab, setLineTab] = useState<boolean>(false)
   const [activation, setActivation] = useState<Activation>('double')
 
   const [entries, setEntries] = useState<Entry[]>([]) // items shown in the main grid
@@ -228,18 +231,14 @@ function App() {
     return () => { off() }
   }, [])
 
-  // View mode. Tile is the wrapping grid koba has always drawn; line strips
-  // Apps to one non-wrapping row with no bottom bar. style.css keys off
-  // data-view-mode, and the window is resized to suit (see below), so the mode
-  // is held in state here as well as on the element.
+  // Whether Line is offered as a tab. Nothing but the tab strip depends on the
+  // setting itself: the strip's styling follows the tab that is open (the
+  // line-layout class in style.css), so there is nothing to put on <html> and
+  // nothing to reload — Line lists what Apps lists.
   useEffect(() => {
-    const apply = (mode: string) => {
-      document.documentElement.dataset.viewMode = mode
-      setViewMode(mode === 'line' ? 'line' : 'tile')
-    }
-    KobaService.ViewMode().then(apply).catch(() => {})
-    const off = Events.On('koba:viewmodechanged', (ev: { data?: string }) => {
-      if (typeof ev.data === 'string' && ev.data) apply(ev.data)
+    KobaService.LineTab().then(setLineTab).catch(() => {})
+    const off = Events.On('koba:linetabchanged', (ev: { data?: boolean }) => {
+      if (typeof ev.data === 'boolean') setLineTab(ev.data)
     })
     return () => { off() }
   }, [])
@@ -269,8 +268,13 @@ function App() {
     return () => { off() }
   }, [])
 
+  const tabs = lineTab ? TABS_WITH_LINE : TABS_PLAIN
+
   const selectTab = (t: Tab) => {
     if (t === 'Files') setFilesPath(filesRoot)
+    // Apps is where the tree is worked on, so going there starts at the top of
+    // it. Line is the launcher and keeps the category it was left on — the
+    // same reason a reveal does not reset it either.
     if (t === 'Apps') setSelectedCat(appsRoot)
     setDropError('')
     setTab(t)
@@ -280,6 +284,14 @@ function App() {
     // manual refresh button.
     if (t === tab) reload()
   }
+
+  // Follow the setting. Switching Line on opens it — that is the tab someone
+  // who wants a launcher strip wants to be on, and the same reason every
+  // reveal goes there. Switching it off strands whoever is standing on it, so
+  // they land on Apps, which is what Line was showing anyway.
+  useEffect(() => {
+    setTab((t) => (lineTab ? 'Line' : t === 'Line' ? 'Apps' : t))
+  }, [lineTab])
 
   // How long the launch animation plays before the window hides. Long enough to
   // read as "it fired", short enough not to feel like lag.
@@ -313,7 +325,7 @@ function App() {
       setFilesPath(entry.path)
       return
     }
-    if (tab === 'Apps') {
+    if (tab !== 'Files') {
       launchAndHide(entry.path, () => KobaService.Open(entry.path))
       return
     }
@@ -348,16 +360,14 @@ function App() {
   //
   // Each layout is sized separately and the size is remembered: a launcher grid
   // wants to be short and wide, a file browser tall, and the Line strip is a
-  // third thing again. So the window follows the layout, and the layout is the
-  // pair (mode, tab) — Files keeps its Explorer layout in either mode, since
-  // one row of a file browser would be useless.
+  // third thing again. Each tab is one of them, so the window follows the tab.
   //
   // The Line strip's **height** is not remembered: it is one row of icons,
   // measured from what is on screen. Only the page can do that — the row
   // height depends on the icon tier and style.css derives the whole tile from
   // it, so Go would need a second copy of those numbers. Its width is
   // remembered like any other.
-  const oneRow = viewMode === 'line' && tab === 'Apps'
+  const oneRow = tab === 'Line'
   const layout: Layout = tab === 'Files' ? 'files' : oneRow ? 'line' : 'apps'
   const layoutRef = useRef(layout) // for the resize listener, which is stable
   layoutRef.current = layout
@@ -762,7 +772,7 @@ function App() {
         // Land on what was just made. On Files that is the grid's active item;
         // on Apps the new directory is a category, so the equivalent is to
         // select it — either way the next thing you do is put something in it.
-        if (tab === 'Apps') setSelectedCat(created)
+        if (tab !== 'Files') setSelectedCat(created)
         else setPendingFocus(created)
         reload()
       })
@@ -874,10 +884,10 @@ function App() {
     // they extend the selection.
     if (e.ctrlKey || e.altKey || e.metaKey) return
 
-    // The line strip has no ends to stop at: it is one row repeated, so the
-    // arrows just keep it moving and the list comes round again. In tile mode
-    // the ends stay hard, since there a row above or below is what "past the
-    // end" would have meant.
+    // The Line strip has no ends to stop at: it is one row repeated, so the
+    // arrows just keep it moving and the list comes round again. In the tiled
+    // grids the ends stay hard, since there a row above or below is what "past
+    // the end" would have meant.
     if (oneRow && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
       e.preventDefault()
       stepLine(e.key === 'ArrowRight' ? 1 : -1)
@@ -942,27 +952,31 @@ function App() {
   // the pull-tab or by clicking a category, is theirs and stays put.
   const catsAutoOpened = useRef(false)
 
-  // Window-level keyboard shortcuts: Ctrl+Left/Right switch tab, and (on
-  // Apps) Ctrl+Up/Down cycle categories, opening the panel. A ref keeps the
-  // listener free of stale state.
-  const navRef = useRef({ tab, catItems, selectedCat, selectTab, catsOpen })
-  navRef.current = { tab, catItems, selectedCat, selectTab, catsOpen }
+  // Window-level keyboard shortcuts: Ctrl+Left/Right switch tab, and (on Line
+  // and Apps, which share a category) Ctrl+Up/Down cycle categories, opening
+  // the panel. A ref keeps the listener free of stale state — the set of tabs
+  // included, since Line comes and goes with the setting.
+  const navRef = useRef({ tab, tabs, catItems, selectedCat, selectTab, catsOpen })
+  navRef.current = { tab, tabs, catItems, selectedCat, selectTab, catsOpen }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const st = navRef.current
       if (!e.ctrlKey) return
 
-      // Ctrl+Left / Ctrl+Right: move between the Apps and Files tabs.
+      // Ctrl+Left / Ctrl+Right: move between the tabs. This is the only way out
+      // of Line, which has no bottom bar to click.
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault()
         const delta = e.key === 'ArrowRight' ? 1 : -1
-        const next = TABS[(TABS.indexOf(st.tab) + delta + TABS.length) % TABS.length]
+        const n = st.tabs.length
+        const next = st.tabs[(st.tabs.indexOf(st.tab) + delta + n) % n]
         if (next !== st.tab) st.selectTab(next)
         return
       }
 
-      // Ctrl+Up / Ctrl+Down: cycle the Apps categories.
-      if (st.tab !== 'Apps') return
+      // Ctrl+Up / Ctrl+Down: cycle the categories. Line and Apps show the same
+      // ones, so both get this; Files has its own navigation.
+      if (st.tab === 'Files') return
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
       if (st.catItems.length === 0) return
       e.preventDefault()
@@ -1030,6 +1044,11 @@ function App() {
   const reveal = useCallback(() => {
     setWinAnim('in')
     window.setTimeout(() => setWinAnim(''), WINDOW_IN_MS)
+    // Line is the fast way in, so a launcher that has it always comes up there
+    // — whatever tab the last visit wandered off to. setTab rather than
+    // selectTab: the category it was left on is kept, since that is the one
+    // thing about the strip worth carrying between visits.
+    if (lineTabRef.current) setTab('Line')
     // The launcher is hidden most of the time, so files may have changed behind
     // its back; refresh every time it comes up.
     reloadRef.current()
@@ -1038,6 +1057,8 @@ function App() {
   // Read the live values inside the stable listeners below.
   const winAnimRef = useRef(winAnim)
   winAnimRef.current = winAnim
+  const lineTabRef = useRef(lineTab)
+  lineTabRef.current = lineTab
   const oneRowRef = useRef(oneRow)
   oneRowRef.current = oneRow
 
@@ -1193,7 +1214,7 @@ function App() {
               (which copy) and `i` (which item) part company. The centre is a
               slot: only the one under it is active, not its look-alikes. */}
           {slots.map(({ entry, index: i, slot }) => {
-            const isApp = tab === 'Apps' && !entry.isDir
+            const isApp = tab !== 'Files' && !entry.isDir
             const isFolder = tab === 'Files' && entry.isDir
             const renaming = renamePath === entry.path
             const isActive = oneRow ? slot === centreSlot : i === activeIndex
@@ -1293,7 +1314,7 @@ function App() {
   // keeps the launcher from reading like an ordinary titled window.
   const navBar = (
     <nav className="tabs" role="tablist">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button
             key={t}
             role="tab"
@@ -1369,8 +1390,11 @@ function App() {
         </div>
       )}
 
-      {tab === 'Apps' ? (
-        <main className="content apps-layout">
+      {/* Line and Apps are the same surface — the selected category's
+          shortcuts, and the panel that picks the category. What differs is the
+          shape, which line-layout supplies: one non-wrapping row, no +. */}
+      {tab !== 'Files' ? (
+        <main className={`content apps-layout ${oneRow ? 'line-layout' : ''}`}>
           <div className="grid-wrap">{gridRegion}</div>
           {/* Add a shortcut: floats over the bottom-right of the grid, so it is
               where new items land without taking any room from the icons. */}
@@ -1477,10 +1501,11 @@ function App() {
         </main>
       )}
 
-      {/* Line mode drops the bottom bar entirely — tabs, breadcrumbs and the ✕.
-          What is left reaches the same places: Ctrl+←/→ for the tabs (Files
-          brings the bar back with it), the hotkey or the tray to hide, and the
-          strip's own padding to drag the window. */}
+      {/* The Line tab drops the bottom bar entirely — tabs, breadcrumbs and the
+          ✕ — because the bar is most of what the strip is not. What is left
+          reaches the same places: Ctrl+←/→ for the other tabs (which bring the
+          bar back with them), the hotkey or the tray to hide, and the strip's
+          own padding to drag the window. */}
       {!oneRow && navBar}
 
       {/* Right-click context menu (Files). */}
