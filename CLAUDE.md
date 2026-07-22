@@ -239,7 +239,13 @@ headless HTTP server (no native GUI).
   relabelled too.
 - **Tray + window.** Starts hidden in the system tray; the hotkey toggles
   show/hide globally; the ✕ button and window-close both hide to the tray (only the
-  tray **Exit** quits). The window is **frameless**; transparency and always-on-top are
+  tray **Exit** quits). **`Escape` hides too**, from any mode or tab — but it is the
+  *last* thing Escape can mean, so anything on screen that Escape dismisses claims it
+  first (context menu, rename, prompt, a pending cut/copy, a selection). `escBusyRef`
+  is what says so: a flag rather than an ordering between listeners, since two `window`
+  listeners run in registration order and the menu's is added later. The delete
+  confirmation grew its own Escape for this reason — it outranks hide-on-Escape, so
+  without one the key would have done nothing at all. The window is **frameless**; transparency and always-on-top are
   both on by default and both switchable in Settings.
 
 The Go module is named `koba`, which is what makes frontend imports read

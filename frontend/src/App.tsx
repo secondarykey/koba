@@ -838,6 +838,17 @@ function App() {
   const oneRowRef = useRef(oneRow)
   oneRowRef.current = oneRow
 
+  // Escape hides the window — but only when it is the last thing Escape could
+  // mean. Anything on screen that Escape dismisses claims it first: a context
+  // menu, a rename, a prompt, a pending cut/copy or a selection. Those are
+  // handled where they live; this only has to know that they are up, which is
+  // why it is a flag rather than an ordering between listeners (two window
+  // listeners run in registration order, and the menu's is added after this).
+  const escBusyRef = useRef(false)
+  escBusyRef.current =
+    Boolean(menu) || Boolean(renamePath) || Boolean(confirmDel) || Boolean(newFolder) ||
+    clip !== null || selected.size > 0
+
   useEffect(() => {
     const offShown = Events.On('koba:shown', reveal)
     const offHide = Events.On('koba:hiderequest', () => hideWithEffect())
@@ -854,6 +865,16 @@ function App() {
       hideWithEffect()
     })
 
+    // Escape puts the launcher away, whatever the mode or tab — the same thing
+    // the ✕ and the hotkey do. See escBusyRef for what outranks it.
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || escBusyRef.current) return
+      if (winAnimRef.current === 'hidden' || winAnimRef.current === 'out') return
+      e.preventDefault()
+      hideWithEffect()
+    }
+    window.addEventListener('keydown', onEscape)
+
     // Backstops for revealing. The window is shown with Focus(), so 'focus' is
     // a reliable second signal if the event is missed; any input is a last
     // resort, so the panel can never stay stuck invisible.
@@ -868,6 +889,7 @@ function App() {
 
     return () => {
       offShown(); offHide(); offBlur()
+      window.removeEventListener('keydown', onEscape)
       window.removeEventListener('focus', revealIfHidden)
       window.removeEventListener('keydown', revealIfHidden)
       window.removeEventListener('mousemove', revealIfHidden)
@@ -1277,7 +1299,15 @@ function App() {
       {/* Delete confirmation. */}
       {confirmDel && (
         <div className="modal-backdrop" onClick={() => setConfirmDel(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
+          {/* Escape cancels, as it does in the other prompts. The keydown
+              reaches here from the autofocused button below. Without it the
+              dialog would swallow Escape entirely: it outranks hide-on-Escape,
+              so nothing at all would happen. */}
+          <div
+            className="modal"
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); setConfirmDel(null) } }}
+          >
             <p className="modal-title">Delete {describe(confirmDel)}?</p>
             <p className="modal-body">
               {confirmDel.length === 1 ? 'It will be' : 'They will be'} moved to the Recycle Bin.
