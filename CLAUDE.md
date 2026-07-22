@@ -44,9 +44,20 @@ headless HTTP server (no native GUI).
   *pair* (mode, tab) — see **Window size** below. What is left in Line reaches the same places: `Ctrl+←/→`
   for the tabs (Files brings the bar back with it), the hotkey or the tray to hide, and
   the strip's own padding to drag the window; the `+` is hidden, since adding a
-  shortcut is a setup job. `←`/`→` **wrap** in Line: one row means an end is the whole
-  list rather than the edge of a grid, so continuing past it can only mean the other
-  end. Tile keeps hard ends, where past-the-end would have meant another row.
+  shortcut is a setup job. **The strip has no ends.** The list is rendered several
+  times over (`copies`, always odd; short lists get more, or a wide window would see
+  past the flanking ones), so there is always another icon coming into view and `←`/`→`
+  simply keep going. Tile keeps hard ends, where past-the-end would have meant another
+  row. Two indices are needed for this: `centreSlot` says which *rendered tile* is in
+  the middle — which copy as well as which item — and `activeIndex` the item alone;
+  only the tile under the centre is `is-active`, not its look-alikes. Stepping off the
+  home copy lets the row keep sliding the way it was going, and the centre is then put
+  back into home with the transition suppressed for one frame (`noSlide`): the tile it
+  lands on is identical, so the swap is invisible, while leaving the transition on
+  would slide a whole list back — the jump the mode exists to avoid. It is put back
+  **at once**, rather than after the slide, when the centre is under a different item
+  than `activeIndex` (Home/End, a new listing — no slide to wait for) or has walked
+  more than a copy out (a held arrow key, which must never leave the rendered tiles).
   **The cursor does not travel — the row does.** The active item is always in the
   middle of the strip and everything slides under it, so what is centred is what
   `Enter` (or a click) runs; the rest are dimmed and scaled down to say so. The row is

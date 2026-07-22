@@ -47,6 +47,16 @@ const WINDOW_SIZE_SAVE_MS = 400
 // mouse wheel, so a trackpad's smaller deltas accumulate into the same step.
 const WHEEL_STEP = 50
 
+// How long a step of the Line strip takes to slide. Must match the transition
+// in style.css: the centre is put back in the home copy when it has played.
+const LINE_SLIDE_MS = 220
+
+// The repeated copies of the list that make the strip endless — an odd number,
+// so one is the middle. Three is the least that leaves a whole list on either
+// side of home; short lists get more, or a wide window would see past them.
+const LINE_MIN_COPIES = 3
+const LINE_MIN_TILES = 24
+
 // Window transition durations; must match the window-in/window-out keyframes in
 // style.css. The exit stays well under the backend's own hide fallback (500ms).
 const WINDOW_IN_MS = 220
@@ -470,13 +480,36 @@ function App() {
   // panel is open, putting the centre 100px off.
   const [lineOffset, setLineOffset] = useState(0)
 
+  // The strip has no ends: the list is laid out several times over, so there is
+  // always another icon coming into view on either side. `copies` is odd and
+  // the middle one is **home** — the copy the centre is normally in, with a
+  // whole list rendered to its left and right. Short lists get more copies, or
+  // a wide window would run past the two flanking ones and show a gap.
+  const copies = oneRow && entries.length > 0
+    ? Math.max(LINE_MIN_COPIES, Math.ceil(LINE_MIN_TILES / entries.length)) | 1
+    : 1
+  const homeBase = Math.floor(copies / 2) * entries.length
+
+  // Which rendered tile is under the centre. It is an index into the repeated
+  // list, so it says *which copy* as well as which item; activeIndex is the
+  // item alone. Stepping off the end of home lets the row keep sliding the way
+  // it was going, and the tile is put back in home afterwards — see below.
+  const [centreSlot, setCentreSlot] = useState(0)
+  const [noSlide, setNoSlide] = useState(false) // suppress the transition for one frame
+
+  const slots = oneRow
+    ? Array.from({ length: entries.length * copies }, (_, slot) => ({
+        entry: entries[slot % entries.length], index: slot % entries.length, slot,
+      }))
+    : entries.map((entry, index) => ({ entry, index, slot: index }))
+
   // Rebuilt every render so the ResizeObserver below always calls a current
   // version, without having to re-observe when the active item changes.
   const centreLine = useRef(() => {})
   centreLine.current = () => {
     const row = gridRef.current
     const wrap = row?.parentElement
-    const el = row?.children[activeIndex] as HTMLElement | undefined
+    const el = row?.children[oneRow ? centreSlot : activeIndex] as HTMLElement | undefined
     if (!row || !wrap || !el) return
     // offsetLeft is measured from the row (style.css makes it the offset
     // parent in this mode); the row starts at the wrap's left padding, and
@@ -488,7 +521,58 @@ function App() {
   useLayoutEffect(() => {
     if (!oneRow) { setLineOffset(0); return }
     centreLine.current()
-  }, [oneRow, activeIndex, entries, catsOpen])
+  }, [oneRow, centreSlot, activeIndex, entries, catsOpen])
+
+  // A new listing (or entering the mode) starts from home, with no slide: there
+  // is nothing to slide from.
+  useLayoutEffect(() => {
+    if (!oneRow) return
+    setNoSlide(true)
+    setCentreSlot(homeBase)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [oneRow, entries, copies])
+
+  // Put the centre back in the home copy once its slide has played. The list
+  // repeats, so home holds a tile that looks exactly like the one on screen and
+  // the swap is invisible — as long as the transition is off for that frame,
+  // which is what noSlide is for. Without it the row would slide a whole lap
+  // back, which is the jump this mode exists to avoid.
+  //
+  // A held arrow key can walk further than one copy before any of this settles;
+  // that case is put back at once rather than waited out, so the centre can
+  // never leave the tiles that are actually rendered.
+  useEffect(() => {
+    if (!oneRow || entries.length === 0) return
+    const home = homeBase + activeIndex
+    if (centreSlot === home) return
+    const rehome = () => { setNoSlide(true); setCentreSlot(home) }
+    // The centre is under a different *item*, not just a different copy of the
+    // same one: something outside the strip moved the selection (Home/End, a
+    // new listing), so there is no slide to wait for and the highlight would
+    // otherwise sit on the wrong tile until there was.
+    const sameItem = ((centreSlot % entries.length) + entries.length) % entries.length === activeIndex
+    if (!sameItem || Math.abs(centreSlot - home) >= entries.length) { rehome(); return }
+    const timer = window.setTimeout(rehome, LINE_SLIDE_MS)
+    return () => window.clearTimeout(timer)
+  }, [oneRow, centreSlot, activeIndex, entries, homeBase])
+
+  // One frame without the transition is all it takes; anything longer and the
+  // next step would jump instead of sliding.
+  useEffect(() => {
+    if (!noSlide) return
+    const frame = requestAnimationFrame(() => setNoSlide(false))
+    return () => cancelAnimationFrame(frame)
+  }, [noSlide, centreSlot])
+
+  // Move the centre along the strip, in either direction, without end. The
+  // slot is what moves; the item follows from it.
+  const stepLine = (delta: number) => {
+    const n = entries.length
+    if (n === 0) return
+    const slot = centreSlot + delta
+    setCentreSlot(slot)
+    setActiveIndex(((slot % n) + n) % n)
+  }
 
   // The centre moves with the window, and with the category panel sliding in
   // and out beside the strip.
@@ -511,9 +595,7 @@ function App() {
     const steps = Math.trunc(wheelDelta.current / WHEEL_STEP)
     if (steps === 0) return
     wheelDelta.current -= steps * WHEEL_STEP
-    const n = entries.length
-    const next = (((activeIndex + steps) % n) + n) % n
-    selectOnly(entries[next], next)
+    stepLine(steps)
   }
 
   // --- Files selection ----------------------------------------------------
@@ -736,19 +818,21 @@ function App() {
     // they extend the selection.
     if (e.ctrlKey || e.altKey || e.metaKey) return
 
+    // The line strip has no ends to stop at: it is one row repeated, so the
+    // arrows just keep it moving and the list comes round again. In tile mode
+    // the ends stay hard, since there a row above or below is what "past the
+    // end" would have meant.
+    if (oneRow && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+      e.preventDefault()
+      stepLine(e.key === 'ArrowRight' ? 1 : -1)
+      return
+    }
+
     const cols = gridRef.current ? columnCount(gridRef.current) : 1
-    // The line strip wraps: it is one row, so an end is not the edge of a grid
-    // with somewhere else to go — it is the whole list, and continuing past it
-    // can only mean the other end. In tile mode the ends stay hard, since there
-    // a row above or below is what "past the end" would have meant.
-    const step = (delta: number) =>
-      oneRow
-        ? (activeIndex + delta + entries.length) % entries.length
-        : activeIndex + delta
     let next = activeIndex
     switch (e.key) {
-      case 'ArrowRight': next = step(1); break
-      case 'ArrowLeft': next = step(-1); break
+      case 'ArrowRight': next = activeIndex + 1; break
+      case 'ArrowLeft': next = activeIndex - 1; break
       case 'ArrowDown': next = activeIndex + cols; break
       case 'ArrowUp': next = activeIndex - cols; break
       case 'Home': next = 0; break
@@ -1046,18 +1130,23 @@ function App() {
           onKeyDown={onGridKeyDown}
           onWheel={oneRow ? onLineWheel : undefined}
           style={oneRow ? { transform: `translateX(${lineOffset}px)` } : undefined}
+          data-no-slide={oneRow && noSlide ? '' : undefined}
           aria-label="items"
         >
-          {entries.map((entry, i) => {
+          {/* In Line mode the list is rendered several times over, so `slot`
+              (which copy) and `i` (which item) part company. The centre is a
+              slot: only the one under it is active, not its look-alikes. */}
+          {slots.map(({ entry, index: i, slot }) => {
             const isApp = tab === 'Apps' && !entry.isDir
             const isFolder = tab === 'Files' && entry.isDir
             const renaming = renamePath === entry.path
+            const isActive = oneRow ? slot === centreSlot : i === activeIndex
             return (
-              <li key={entry.path}>
+              <li key={`${slot}:${entry.path}`}>
                 <button
-                  className={`item ${i === activeIndex ? 'is-active' : ''} ${selected.has(entry.path) ? 'is-selected' : ''} ${dropFolder === entry.path ? 'is-drop' : ''} ${launching === entry.path ? 'is-launching' : ''} ${clip?.mode === 'cut' && clip.paths.includes(entry.path) ? 'is-cut' : ''}`}
+                  className={`item ${isActive ? 'is-active' : ''} ${selected.has(entry.path) ? 'is-selected' : ''} ${dropFolder === entry.path ? 'is-drop' : ''} ${launching === entry.path ? 'is-launching' : ''} ${clip?.mode === 'cut' && clip.paths.includes(entry.path) ? 'is-cut' : ''}`}
                   tabIndex={-1}
-                  aria-selected={selected.has(entry.path) || i === activeIndex}
+                  aria-selected={selected.has(entry.path) || isActive}
                   // Ctrl-click toggles one item, Shift-click takes a range from
                   // the anchor, a plain click replaces the selection.
                   onClick={(e) => {
@@ -1065,6 +1154,9 @@ function App() {
                     if (tab === 'Files' && (e.ctrlKey || e.metaKey)) toggleSelect(entry, i)
                     else if (tab === 'Files' && e.shiftKey) selectRange(i)
                     else selectOnly(entry, i)
+                    // Bring the copy that was actually clicked to the centre,
+                    // rather than its twin somewhere off screen.
+                    if (oneRow) setCentreSlot(slot)
                     gridRef.current?.focus()
                     // Single-click activation, when it is switched on. A
                     // *modified* click is a selection gesture and never opens
