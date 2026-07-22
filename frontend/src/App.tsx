@@ -28,13 +28,20 @@ type ViewMode = 'tile' | 'line'
 // What opens an item with the mouse. Must match the constants in config.go.
 type Activation = 'double' | 'single'
 
-// The window sizes line mode has to put back, and the floor it has to lower.
-// They are main.go's MinWidth / minLauncherHeight / Height: the runtime's
-// SetMinSize takes both dimensions and there is no way to ask what they were,
-// so switching back has to know the numbers.
+// Which layout the window is sized for. The pair (view mode, tab) collapses to
+// one of these; the names must match the Layout* constants in config.go.
+type Layout = 'apps' | 'files' | 'line'
+
+// The size floor, restated from main.go's MinWidth / minLauncherHeight: the
+// runtime's SetMinSize takes both dimensions and there is no way to ask what
+// they were, so lowering the floor for the strip and putting it back afterwards
+// both have to know the numbers.
 const LAUNCHER_MIN_WIDTH = 600
 const LAUNCHER_MIN_HEIGHT = 176
-const LAUNCHER_HEIGHT = 442
+
+// How long the window has to stop changing size before the size is stored. A
+// drag emits a resize per frame, and each store is a config file write.
+const WINDOW_SIZE_SAVE_MS = 400
 
 // Window transition durations; must match the window-in/window-out keyframes in
 // style.css. The exit stays well under the backend's own hide fallback (500ms).
@@ -319,61 +326,94 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entries])
 
-  // Line mode on Apps: the window shrinks to the one row it draws. That is the
-  // mode, not a side effect of it — the point is a launcher strip over the
-  // desktop. Files is exempt and keeps its Explorer layout, so the height
-  // follows the *pair* (mode, tab) and the tiled height is remembered so
-  // switching away restores what the user had.
+  // --- Window geometry -----------------------------------------------------
   //
-  // The measuring happens here rather than in Go because only the page knows
-  // how tall a row is: it depends on the icon tier, and style.css derives the
-  // whole tile from that. Go would need a second copy of those numbers.
+  // Each layout is sized separately and the size is remembered: a launcher grid
+  // wants to be short and wide, a file browser tall, and the Line strip is a
+  // third thing again. So the window follows the layout, and the layout is the
+  // pair (mode, tab) — Files keeps its Explorer layout in either mode, since
+  // one row of a file browser would be useless.
+  //
+  // The Line strip's **height** is not remembered: it is one row of icons,
+  // measured from what is on screen. Only the page can do that — the row
+  // height depends on the icon tier and style.css derives the whole tile from
+  // it, so Go would need a second copy of those numbers. Its width is
+  // remembered like any other.
   const oneRow = viewMode === 'line' && tab === 'Apps'
-  const tiledHeight = useRef(0)
-  const wasOneRow = useRef<boolean | null>(null)
+  const layout: Layout = tab === 'Files' ? 'files' : oneRow ? 'line' : 'apps'
+  const layoutRef = useRef(layout) // for the resize listener, which is stable
+  layoutRef.current = layout
+
+  // The row plus its gutters, in CSS pixels, or 0 when nothing is listed yet.
+  // Measured from the row itself and not the scroller around it: .grid-wrap is
+  // stretched to the window, so its height would only ever confirm the size the
+  // window already is, and one left too tall could never shrink back.
+  const measureRow = () => {
+    const row = gridRef.current
+    const wrap = row?.parentElement
+    if (!row || !wrap) return 0
+    const pad = getComputedStyle(wrap)
+    return row.offsetHeight + parseFloat(pad.paddingTop) + parseFloat(pad.paddingBottom)
+  }
+
+  const lastLayout = useRef<Layout | null>(null)
   useEffect(() => {
-    const was = wasOneRow.current
-    wasOneRow.current = oneRow
-    // Tile mode never touches the window except to undo itself: resizing on
-    // every listing change would fight the user's own resizing.
-    if (!oneRow && !was) return
+    const changed = lastLayout.current !== layout
+    lastLayout.current = layout
+    // Outside the strip there is nothing to do unless the layout just changed:
+    // resizing on every listing change would fight the user's own resizing.
+    if (!changed && !oneRow) return
 
     let cancelled = false
     void (async () => {
-      const width = await Window.Width()
+      const [width, height, saved] = await Promise.all([
+        Window.Width(),
+        Window.Height(),
+        KobaService.WindowSize(layout).catch(() => null),
+      ])
       if (cancelled) return
-
-      if (!oneRow) {
-        const back = tiledHeight.current || LAUNCHER_HEIGHT
-        tiledHeight.current = 0
-        await Window.SetMinSize(LAUNCHER_MIN_WIDTH, LAUNCHER_MIN_HEIGHT)
-        if (!cancelled) await Window.SetSize(width, back)
-        return
-      }
-
-      const row = gridRef.current
-      const wrap = row?.parentElement
-      if (!row || !wrap) return // nothing listed yet; the next render measures it
-      const height = await Window.Height()
-      if (cancelled) return
-      // The row plus its gutters, measured from the row itself rather than
-      // from the scroller around it: .grid-wrap is stretched to the window, so
-      // its height would only ever confirm the size the window already is —
-      // a window left too tall could never shrink back.
-      const pad = getComputedStyle(wrap)
-      const rowHeight = row.offsetHeight + parseFloat(pad.paddingTop) + parseFloat(pad.paddingBottom)
-      // SetSize speaks device-independent pixels and the measurement is in CSS
-      // pixels; the two part company under display scaling, so convert with the
-      // ratio the window itself gives.
+      // SetSize speaks device-independent pixels while the measurement is in
+      // CSS pixels; the two part company under display scaling, so convert with
+      // the ratio the window itself gives.
       const scale = window.innerHeight > 0 ? height / window.innerHeight : 1
-      const target = Math.max(1, Math.round(rowHeight * scale))
-      if (target === height) return // already the right size, leave it alone
-      if (!tiledHeight.current) tiledHeight.current = height
-      await Window.SetMinSize(LAUNCHER_MIN_WIDTH, target)
-      if (!cancelled) await Window.SetSize(width, target)
+
+      // A zero means nothing was ever saved, so keep what the window has.
+      const targetWidth = saved?.width || width
+      let targetHeight = saved?.height || height
+      let minHeight = LAUNCHER_MIN_HEIGHT
+      if (oneRow) {
+        const row = measureRow()
+        if (!row) return // nothing listed yet; the next render measures it
+        targetHeight = Math.max(1, Math.round(row * scale))
+        minHeight = targetHeight // the floor has to come down before the size can
+      }
+      if (targetWidth === width && targetHeight === height && !changed) return
+
+      await Window.SetMinSize(LAUNCHER_MIN_WIDTH, minHeight)
+      if (!cancelled) await Window.SetSize(targetWidth, targetHeight)
     })()
     return () => { cancelled = true }
-  }, [oneRow, entries])
+  }, [layout, oneRow, entries])
+
+  // Remember what the user resizes the window to, against the layout on screen.
+  // Debounced, since a drag emits a resize per frame. Our own resizes above land
+  // here too, which is harmless: they write back the value they just applied.
+  useEffect(() => {
+    let timer = 0
+    const onResize = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => {
+        void (async () => {
+          const [width, height] = await Promise.all([Window.Width(), Window.Height()])
+          // The strip's height is measured, never stored; Go ignores it for
+          // that layout, and passing it keeps this one call for every layout.
+          KobaService.SetWindowSize(layoutRef.current, width, height).catch(() => {})
+        })()
+      }, WINDOW_SIZE_SAVE_MS)
+    }
+    window.addEventListener('resize', onResize)
+    return () => { window.clearTimeout(timer); window.removeEventListener('resize', onResize) }
+  }, [])
 
   // Keep the active item scrolled into view as it moves.
   useEffect(() => {

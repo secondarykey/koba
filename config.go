@@ -40,6 +40,45 @@ type Config struct {
 	// Activation is what opens an item with the mouse: ActivationDouble or
 	// ActivationSingle.
 	Activation string `json:"activation"`
+	// The remembered window geometry, one per layout — see WindowSize.
+	AppsSize  WindowSize `json:"appsSize"`
+	FilesSize WindowSize `json:"filesSize"`
+	LineWidth int        `json:"lineWidth"`
+}
+
+// WindowSize is a remembered window geometry in device-independent pixels. A
+// zero value means "never saved", and the window keeps whatever size it has.
+type WindowSize struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+// The layouts the window size is remembered for. Apps and Files are sized
+// separately because they are different things to look at: a launcher grid
+// wants to be short and wide, a file browser tall. The Line strip is a third,
+// and only its **width** is kept — its height is one row of icons, measured
+// from what is on screen, so a stored height would be a stale guess at
+// something the frontend recomputes anyway.
+const (
+	LayoutApps  = "apps"
+	LayoutFiles = "files"
+	LayoutLine  = "line"
+)
+
+// windowSizeLimit is the largest geometry that will be stored, a guard against
+// a hand-edited or corrupted config asking for a window bigger than any screen.
+const windowSizeLimit = 10000
+
+// validWindowSize drops anything not usable as a size. Zero is the "unset"
+// value and stays zero, so callers can tell "no preference" from a real size.
+func validWindowSize(size WindowSize) WindowSize {
+	if size.Width < 0 || size.Width > windowSizeLimit {
+		size.Width = 0
+	}
+	if size.Height < 0 || size.Height > windowSizeLimit {
+		size.Height = 0
+	}
+	return size
 }
 
 // What opens an item with the mouse. Double is koba's own default — the grid
@@ -327,6 +366,9 @@ func loadConfig() (Config, error) {
 	cfg.ViewMode = validViewMode(stored.ViewMode)
 	cfg.HideOnBlur = stored.HideOnBlur
 	cfg.Activation = validActivation(stored.Activation)
+	cfg.AppsSize = validWindowSize(stored.AppsSize)
+	cfg.FilesSize = validWindowSize(stored.FilesSize)
+	cfg.LineWidth = validWindowSize(WindowSize{Width: stored.LineWidth}).Width
 	if stored.AlwaysOnTop != nil {
 		cfg.AlwaysOnTop = *stored.AlwaysOnTop
 	}

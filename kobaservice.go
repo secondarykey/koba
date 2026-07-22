@@ -69,15 +69,18 @@ type KobaService struct {
 	onHotkeyChanged func(from, to string) error
 
 	mu             sync.Mutex
-	root           string            // working directory; changeable from Settings
-	iconSize       string            // grid icon size tier; changeable from Settings
-	iconResolution int               // extraction size in pixels; ditto
-	alwaysOnTop    bool              // launcher floats above other windows
-	transparent    bool              // desktop shows through the launcher's panel
-	hotkey         string            // global show/hide shortcut
-	viewMode       string            // how Apps is laid out: tile or line
-	hideOnBlur     bool              // Line strip disappears when it loses focus
-	activation     string            // what opens an item: double or single click
+	root           string     // working directory; changeable from Settings
+	iconSize       string     // grid icon size tier; changeable from Settings
+	iconResolution int        // extraction size in pixels; ditto
+	alwaysOnTop    bool       // launcher floats above other windows
+	transparent    bool       // desktop shows through the launcher's panel
+	hotkey         string     // global show/hide shortcut
+	viewMode       string     // how Apps is laid out: tile or line
+	hideOnBlur     bool       // Line strip disappears when it loses focus
+	activation     string     // what opens an item: double or single click
+	appsSize       WindowSize // remembered geometry, per layout
+	filesSize      WindowSize
+	lineWidth      int
 	icons          map[string]string // "pixels|path" -> PNG data URL cache
 }
 
@@ -93,6 +96,9 @@ func NewKobaService(cfg Config) *KobaService {
 		viewMode:       validViewMode(cfg.ViewMode),
 		hideOnBlur:     cfg.HideOnBlur,
 		activation:     validActivation(cfg.Activation),
+		appsSize:       validWindowSize(cfg.AppsSize),
+		filesSize:      validWindowSize(cfg.FilesSize),
+		lineWidth:      validWindowSize(WindowSize{Width: cfg.LineWidth}).Width,
 		icons:          make(map[string]string),
 	}
 }
@@ -166,6 +172,52 @@ func (s *KobaService) SetViewMode(mode string) (string, error) {
 		s.onViewModeChanged(mode)
 	}
 	return mode, nil
+}
+
+// WindowSize returns the geometry remembered for a layout, or a zero size when
+// none has been stored — the caller then leaves the window as it is. An
+// unknown layout name is a zero size too, for the same reason.
+//
+// The window is *not* restored from Go at creation time. The frontend does it
+// on mount, because it is the only side that knows which layout is on screen,
+// and in Line mode it has to measure the height anyway. Doing half of it here
+// would mean two places deciding the same thing. The window starts hidden, so
+// the one resize this costs is never seen.
+func (s *KobaService) WindowSize(layout string) WindowSize {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch layout {
+	case LayoutApps:
+		return s.appsSize
+	case LayoutFiles:
+		return s.filesSize
+	case LayoutLine:
+		return WindowSize{Width: s.lineWidth}
+	}
+	return WindowSize{}
+}
+
+// SetWindowSize remembers the geometry for a layout. The Line strip keeps its
+// width only: its height is one row of icons and is measured from what is on
+// screen every time, so storing one would only preserve a stale guess.
+func (s *KobaService) SetWindowSize(layout string, width, height int) error {
+	size := validWindowSize(WindowSize{Width: width, Height: height})
+
+	s.mu.Lock()
+	switch layout {
+	case LayoutApps:
+		s.appsSize = size
+	case LayoutFiles:
+		s.filesSize = size
+	case LayoutLine:
+		s.lineWidth = size.Width
+	default:
+		s.mu.Unlock()
+		return fmt.Errorf("unknown layout %q", layout)
+	}
+	s.mu.Unlock()
+
+	return s.persist()
 }
 
 // Activation returns what opens an item with the mouse: double or single click.
@@ -355,6 +407,9 @@ func (s *KobaService) persist() error {
 		ViewMode:       s.viewMode,
 		HideOnBlur:     s.hideOnBlur,
 		Activation:     s.activation,
+		AppsSize:       s.appsSize,
+		FilesSize:      s.filesSize,
+		LineWidth:      s.lineWidth,
 	}
 	s.mu.Unlock()
 	return saveConfig(cfg)
