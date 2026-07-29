@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Window } from '@wailsio/runtime'
-import { KobaService } from '../bindings/koba'
+import { KobaService, type StartupState } from '../bindings/koba'
 
 type Status = { kind: 'idle' | 'saved' | 'error'; text: string }
 
@@ -41,13 +41,16 @@ const SORT_DEFAULTS: Record<Surface, string> = { dock: 'name', apps: 'name', fil
 // to be stored next to. Display is the items — how they are drawn, ordered and
 // opened; Window is the frame around them — how it sits on screen, which tabs it
 // carries and what size it comes back at. The two were one pane until it grew
-// long enough that finding anything in it meant reading all of it.
-type Pane = 'display' | 'window' | 'hotkey' | 'directory'
+// long enough that finding anything in it meant reading all of it. Startup is
+// neither: it is about koba as a program rather than about anything it shows,
+// and it is the one setting that lives outside the config file entirely.
+type Pane = 'display' | 'window' | 'hotkey' | 'directory' | 'startup'
 const PANES: { value: Pane; label: string }[] = [
   { value: 'display', label: 'Display' },
   { value: 'window', label: 'Window' },
   { value: 'hotkey', label: 'Hotkey' },
   { value: 'directory', label: 'Directory' },
+  { value: 'startup', label: 'Startup' },
 ]
 
 // The non-character keys a hotkey may end on, keyed by KeyboardEvent.code and
@@ -151,12 +154,34 @@ export default function Settings() {
   const [savedOnTop, setSavedOnTop] = useState(true)
   const [transparent, setTransparent] = useState(true)
   const [savedTransparent, setSavedTransparent] = useState(true)
+  // Start-at-sign-in is the one setting whose value does not live in koba's
+  // config: it *is* a registry entry, so the backend reads it back rather than
+  // remembering it, and what comes back carries the registered path and whether
+  // Task Manager has switched it off. `savedStartup` is still the draft's
+  // counterpart, just filled from that reading instead of from a stored value.
+  const [startup, setStartup] = useState(false)
+  const [savedStartup, setSavedStartup] = useState(false)
+  const [startupPath, setStartupPath] = useState('')
+  const [startupBlocked, setStartupBlocked] = useState(false)
+  const [startupSupported, setStartupSupported] = useState(false)
   const [hotkey, setHotkey] = useState('')
   const [savedHotkey, setSavedHotkey] = useState('')
   const [defaultHotkey, setDefaultHotkey] = useState('')
   const [recording, setRecording] = useState(false)
   const [status, setStatus] = useState<Status>({ kind: 'idle', text: '' })
   const [busy, setBusy] = useState(false)
+
+  // Every reading of the startup registration lands the same way, whether it
+  // came from the initial load or from Save: the backend is the only thing that
+  // knows what the registry now says, so the draft is set from it too rather
+  // than left holding what was asked for.
+  const applyStartup = useCallback((s: StartupState) => {
+    setStartupSupported(s.supported)
+    setStartupPath(s.path)
+    setStartupBlocked(s.blocked)
+    setStartup(s.enabled)
+    setSavedStartup(s.enabled)
+  }, [])
 
   useEffect(() => {
     KobaService.Root().then((r) => { setDraft(r); setSaved(r) })
@@ -182,7 +207,10 @@ export default function Settings() {
     KobaService.Transparent().then((v) => { setTransparent(v); setSavedTransparent(v) })
     KobaService.Hotkey().then((h) => { setHotkey(h); setSavedHotkey(h) })
     KobaService.DefaultHotkey().then(setDefaultHotkey).catch(() => {})
-  }, [])
+    // A failure here leaves startupSupported false, so the pane says koba
+    // cannot register itself rather than offering a switch that would error.
+    KobaService.Startup().then(applyStartup).catch(() => {})
+  }, [applyStartup])
 
   const touch = () => setStatus({ kind: 'idle', text: '' })
 
@@ -203,6 +231,12 @@ export default function Settings() {
   const hotkeyMods = hotkey.split('+').slice(0, -1)
   const hotkeyValid = hotkeyMods.includes('Ctrl') || hotkeyMods.includes('Alt')
   const hotkeyDirty = hotkeyValid && hotkey !== savedHotkey
+
+  // Gated on `supported` as well as on the value, so a platform that cannot
+  // register koba at all — or a backend that failed to read the registry —
+  // can never arm Save with a write that is going to be refused. Declared up
+  // here beside the hotkey's because save() closes over it.
+  const startupDirty = startupSupported && startup !== savedStartup
 
   // Recording: the field takes the next combination pressed. Modifier-only
   // presses are ignored so the combination can be built up, and Escape leaves
@@ -292,6 +326,9 @@ export default function Settings() {
         setDraft(applied)
         setSaved(applied)
       }
+      if (startupDirty) {
+        applyStartup(await KobaService.SetStartOnLogin(startup))
+      }
       // Last, because it is the one setting the OS can refuse (another app may
       // already own the combination): everything else is committed by then, and
       // the pane stays dirty with the rejected combination still on screen so
@@ -313,7 +350,8 @@ export default function Settings() {
       sort, savedSort, dirsFirst, savedDirsFirst, recentFirst, savedRecentFirst,
       iconSize, savedIconSize,
       resolution, savedResolution,
-      onTop, savedOnTop, transparent, savedTransparent, hotkey, hotkeyDirty])
+      onTop, savedOnTop, transparent, savedTransparent, hotkey, hotkeyDirty,
+      startup, startupDirty, applyStartup])
 
   const displayDirty =
     iconSize !== savedIconSize ||
@@ -334,8 +372,9 @@ export default function Settings() {
     window: windowDirty,
     hotkey: hotkeyDirty,
     directory: directoryDirty,
+    startup: startupDirty,
   }
-  const dirty = displayDirty || windowDirty || hotkeyDirty || directoryDirty
+  const dirty = displayDirty || windowDirty || hotkeyDirty || directoryDirty || startupDirty
 
   return (
     <div className="settings">
@@ -644,6 +683,50 @@ export default function Settings() {
               >
                 Reset to {fallback}
               </button>
+            )}
+          </section>
+        )}
+
+        {pane === 'startup' && (
+          <section className="setting">
+            <label>Start with Windows</label>
+            <p className="setting-help">
+              koba spends its life in the tray waiting for the hotkey, so it is only
+              any use once it is running. This puts it there as soon as you sign in,
+              hidden as usual.
+            </p>
+            {startupSupported ? (
+              <>
+                <Toggle
+                  id="setting-startup"
+                  checked={startup}
+                  onChange={(v) => { setStartup(v); touch() }}
+                >
+                  Start koba when I sign in
+                </Toggle>
+                {startupPath && (
+                  <p className="setting-note setting-path">
+                    Registered: <code>{startupPath}</code>
+                  </p>
+                )}
+                {startupBlocked ? (
+                  <p className="setting-note is-warning">
+                    koba is registered, but Windows has been told to ignore it — that
+                    is Task Manager's <b>Startup apps</b> tab, which switches an entry
+                    off rather than removing it. Turning this back on clears that.
+                  </p>
+                ) : (
+                  <p className="setting-note">
+                    This is the same list Task Manager's <b>Startup apps</b> tab shows,
+                    so it can be switched off from there too — koba reads it back rather
+                    than remembering its own answer, and shows what it finds.
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="setting-note">
+                Only Windows can be asked to start koba at sign-in.
+              </p>
             )}
           </section>
         )}

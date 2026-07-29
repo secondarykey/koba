@@ -1067,7 +1067,8 @@ body {
   line-height: 1.5;
 }
 
-.setting-help code {
+.setting-help code,
+.setting-note code {
   padding: 1px 4px;
   font-size: 12px;
   background: var(--panel);
@@ -1275,6 +1276,13 @@ body {
   color: var(--danger);
 }
 
+/* A note that carries a path — the registered startup command. A Windows path
+   has no spaces to wrap at, so it is told to break anywhere; left to the normal
+   rules one long path pushes the whole pane sideways. */
+.setting-path code {
+  overflow-wrap: anywhere;
+}
+
 /* The hotkey field: a button that looks like the text input next to it, since
    it is where a value goes even though it is typed into rather than edited.
    The combination is set in a monospace face so Ctrl+Alt+K reads as keys. */
@@ -1335,10 +1343,17 @@ body {
 }
 
 /* --- Settings panes ---
-   Two tabs over one Save: the button commits the whole window, so the pane you
-   are not looking at gets a dot when it holds unsaved edits. */
+   Tabs over one Save: the button commits the whole window, so the pane you
+   are not looking at gets a dot when it holds unsaved edits.
+
+   The strip wraps rather than clipping. The window can be pulled down to
+   MinWidth (420 in main.go), which is narrower than the tabs now add up to,
+   and a row that overflowed would hide the last pane with nothing to say it
+   was there. A second row is ugly at that width and reachable, which is the
+   right way round. */
 .settings-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   border-bottom: 1px solid var(--border);
 }

@@ -279,13 +279,14 @@ headless HTTP server (no native GUI).
   so "copy full path" in Files then paste onto an editor opens that file; on Files it
   completes a cut. Suppressed while a rename/modal is up.
 - **Settings.** The tray's **Settings...** opens a *second window* — framed and opaque,
-  unlike the launcher — split into four panes, divided by what a setting is *about*
+  unlike the launcher — split into five panes, divided by what a setting is *about*
   rather than by what it is stored next to: **Display** is the items — icon size, icon
   resolution, the per-tab sort orders (with folders-first and Dock's
   recently-used-first) and what opens one — while **Window** is the frame around them —
   always-on-top, transparency, the Dock tab and hide-on-blur, and whether Apps and Files
-  are sized separately. **Hotkey** (the global show/hide combination) and **Directory**
-  (the working directory) are the other two. Display and Window were one pane until it
+  are sized separately. **Hotkey** (the global show/hide combination), **Directory**
+  (the working directory) and **Startup** (see below) are the other three. Display and
+  Window were one pane until it
   grew long enough that finding anything in it meant reading all of it. It
   shares the frontend bundle and is selected by the `?window=settings` query. **One
   Save applies the whole window, every pane**, since a Save that committed only the
@@ -378,6 +379,31 @@ headless HTTP server (no native GUI).
   the error goes back to Settings, which is why `onHotkeyChanged` is the one handler
   that returns one. The tray's **Show** item spells the current hotkey out, so it is
   relabelled too.
+- **Start with Windows** (Settings' **Startup** pane, off until asked for). koba spends
+  its life in the tray waiting for the hotkey, so it is only any use once it is running;
+  this registers it to start hidden at sign-in. It is the **one setting that is not in
+  `config.json`** — the registration *is* a value under
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, and Windows lets the user switch
+  it off from Task Manager without telling koba, so a mirrored copy would drift and
+  Settings would show a tick beside something that no longer runs. It is therefore
+  **read back from the registry** on every ask (`Startup()` → `StartupState`) and
+  `persist()` knows nothing about it.
+  HKCU rather than HKLM: koba is a per-user launcher pointed at a directory under the
+  user's profile, and the machine-wide list would need administrator rights.
+  **Task Manager's "off" is a second place to look.** Its **Startup apps** tab does not
+  remove the Run value — it writes a `StartupApproved\Run` record beside it whose
+  **first byte's low bit** is the flag (0x02/0x06 enabled, 0x03/0x07 disabled, the rest
+  a timestamp), which is why the bit is read rather than whole values matched. So a
+  registration is only really on when the Run value exists *and* that bit is clear —
+  `StartupState.Blocked` is the difference, and the pane says so rather than showing an
+  unexplained empty tick box. Turning the setting on **deletes** that record (absent
+  means enabled), or ticking the box would write an entry Windows goes on ignoring.
+  Turning it *off* leaves the record alone: it is inert without a Run value to qualify.
+  Registering always rewrites the path to `os.Executable()`, which is what makes
+  re-ticking the repair for an entry left by a copy of koba that has since moved — the
+  pane shows the registered path, since a dev build (`bin/koba.exe` in the repo) and an
+  installed one are two different files and only the path says which one the machine
+  will start.
 - **Tray + window.** Starts hidden in the system tray; the hotkey toggles
   show/hide globally; the ✕ button and window-close both hide to the tray (only the
   tray **Exit** quits). **`Escape` hides too**, from any mode or tab — but it is the
@@ -475,6 +501,8 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `DockRecentFirst`, `SetDockRecentFirst`,
   `Hotkey`, `DefaultHotkey`, `SetHotkey`, plus the Explorer/launch operations `Rename`, `Move`, `Copy`, `CreateFolder`,
   `Delete`, `CopyToClipboard`, `CopyText`, `Properties`, `RunWith`, `AddShortcut`.
+  Two more — `Startup` and `SetStartOnLogin` — are methods of the same service but live
+  in `startup.go`, since they are the ones that read nothing from the config.
   `Move`, `Copy`, `Delete`
   and `CopyToClipboard` take **slices** (the Files grid is multi-select) and differ in
   how they fail: `Delete` and `CopyToClipboard` validate everything up front so a
@@ -511,14 +539,23 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   Loading is deliberately forgiving:
   a missing, unreadable, or malformed file yields the default root plus an error the
   caller logs, so a bad config can never stop the app from starting — the settings
-  window is what writes a good one back. `defaultRoot` is `<home>/koba`, and
+  window is what writes a good one back. **Start-with-Windows is deliberately not in
+  here** — see `startup.go`. `defaultRoot` is `<home>/koba`, and
   `validIconSize` maps anything unrecognised (including the empty string in a config
   written before the setting existed) to medium; `validHotkey` does the same for an
   unbindable combination, so a hand-edited config can never leave the launcher without
   a way to reach it. Settings are written through the
   service's `persist`, which always writes the **whole** config — a setter that built
   its own `Config` would silently drop the other setting.
-- Platform helpers are build-tagged: `fileops_windows.go` (Recycle-Bin delete via
+- `startup.go` — the `StartupState` type and the two service methods behind Settings'
+  **Startup** pane. It holds no state at all: both methods go straight to
+  `readStartup` / `writeStartup`, the build-tagged pair below, so the answer is always
+  what the machine will really do rather than what koba last asked for.
+  `SetStartOnLogin` returns the resulting state — including on failure, where it reports
+  the registration that survived — so the pane never has to assume a write took.
+- Platform helpers are build-tagged: `startup_windows.go` (the HKCU `Run` value and the
+  `StartupApproved` flag beside it, via `golang.org/x/sys/windows/registry`),
+  `fileops_windows.go` (Recycle-Bin delete via
   `SHFileOperationW` — its `pFrom` is a double-null-terminated *list*, so a whole
   selection goes in one call and lands in the Recycle Bin as a single undo entry —
   clipboard + shortcut helpers via a hidden PowerShell one-liner),
@@ -553,10 +590,16 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `document.documentElement.dataset.window` so `style.css` (one stylesheet, both
   windows) can undo the launcher's transparent base for the opaque settings window.
 - `frontend/src/Settings.tsx` — the settings window: the
-  Display/Window/Hotkey/Directory pane switch,
+  Display/Window/Hotkey/Directory/Startup pane switch,
   and every setting held as a draft beside the value the backend is actually using, so
   Save can stay disabled until something really differs and switching panes applies
-  nothing by itself. `hotkeyFromEvent` turns a keypress into koba's accelerator
+  nothing by itself. Startup is the one whose "saved" side is not a stored value but the
+  registry reading the backend hands back (`applyStartup`), which is also why it is the
+  one pane that can report itself unsupported and withhold its switch entirely — a
+  failed read leaves `startupSupported` false, and `startupDirty` is gated on it so Save
+  can never be armed with a write that is going to be refused. The tab strip **wraps**:
+  five tabs are wider than the window's 420px floor, and a row that overflowed would
+  hide the last pane with nothing to say it was there. `hotkeyFromEvent` turns a keypress into koba's accelerator
   spelling; an invalid combination (no Ctrl or Alt) is simply not dirty, so Save never
   sends one the backend would reject. The **page does not scroll**: the tab strip and
   the Close/Save footer are pinned to the window and only `.settings-body` between them
