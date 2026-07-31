@@ -60,9 +60,17 @@ headless HTTP server (no native GUI).
   and the window had to follow the *pair* (mode, tab). Now each tab is one layout and
   the window follows the tab. What Dock lists is what Apps lists: the selected
   category's shortcuts, `selectedCat` shared between them, so `Ctrl+↑/↓` cycles
-  categories on both. The strip reaches the same places the bar would: `Ctrl+←/→` for
-  the other tabs (which bring the bar back with them), the hotkey or the tray to hide,
-  and the strip's own padding to drag the window. Both `+` buttons are hidden — adding
+  categories on both. The strip reaches the same places the bar would: the hotkey or the
+  tray to hide, the strip's own padding to drag the window, and — for the other tabs,
+  which bring the bar back with them — `Ctrl+←/→` or a **second pull-tab on the left
+  edge** (`.tab-handle`), the mirror of the category one on the right, opening a two-item
+  menu of Apps and Files. Without it those two tabs were keyboard-only, which made a
+  launcher that opens on Dock unusable with the mouse alone; a *bar* of two buttons was
+  the wrong repair, since the bar is the thing the strip exists to be rid of, while the
+  gutter the tab sits in costs the icons nothing. It reuses `.ctxmenu`'s styling and
+  changes only where it sits, and — being declared earlier in `style.css` than the rules
+  it overrides — names both classes so it wins on specificity rather than on order.
+  Both `+` buttons are hidden — adding
   a shortcut or a category is a setup job, and the category prompt is a modal with
   nowhere to go in a window one row tall. Dock is where the launcher **opens**: every
   `reveal()` switches to it, and so does turning the setting on. `reveal()` uses
@@ -408,7 +416,8 @@ headless HTTP server (no native GUI).
   show/hide globally; the ✕ button and window-close both hide to the tray (only the
   tray **Exit** quits). **`Escape` hides too**, from any mode or tab — but it is the
   *last* thing Escape can mean, so anything on screen that Escape dismisses claims it
-  first (context menu, rename, prompt, a pending cut/copy, a selection). `escBusyRef`
+  first (context menu, the Dock's tab menu, rename, prompt, a pending cut/copy, a
+  selection). `escBusyRef`
   is what says so: a flag rather than an ordering between listeners, since two `window`
   listeners run in registration order and the menu's is added later. The delete
   confirmation grew its own Escape for this reason — it outranks hide-on-Escape, so

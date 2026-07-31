@@ -107,6 +107,11 @@ function App() {
   const [selectedCat, setSelectedCat] = useState<string>('')  // selected category path
   const [catsOpen, setCatsOpen] = useState<boolean>(false)    // category panel collapsed by default
 
+  // The Dock's way out, open or shut. The strip has no bottom bar, so this
+  // little menu behind the left-edge pull-tab is the only route to Apps and
+  // Files that is not a keyboard shortcut.
+  const [tabMenu, setTabMenu] = useState<boolean>(false)
+
   // Whether the Dock tab is offered at all — the setting, not the tab in use.
   const [dockTab, setDockTab] = useState<boolean>(false)
   // Whether Files remembers a window size of its own instead of sharing Apps'.
@@ -1129,7 +1134,7 @@ function App() {
   const escBusyRef = useRef(false)
   escBusyRef.current =
     Boolean(menu) || Boolean(renamePath) || Boolean(confirmDel) || Boolean(newFolder) ||
-    clip !== null || selected.size > 0
+    tabMenu || clip !== null || selected.size > 0
 
   useEffect(() => {
     const offShown = Events.On('koba:shown', reveal)
@@ -1198,6 +1203,28 @@ function App() {
       window.removeEventListener('keydown', onKey)
     }
   }, [menu])
+
+  // The Dock's tab menu closes the same way, minus the scroll: it hangs off the
+  // strip, which does not scroll. The click that opens it stops propagating at
+  // the pull-tab, so this listener cannot see it and shut the menu again in the
+  // same gesture. Escape closes it before Escape can mean "hide" (escBusyRef).
+  useEffect(() => {
+    if (!tabMenu) return
+    const close = () => setTabMenu(false)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.preventDefault(); setTabMenu(false) }
+    }
+    window.addEventListener('click', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [tabMenu])
+
+  // Ctrl+←/→ can leave the strip with the menu still open; it is only rendered
+  // on Dock, so without this it would be waiting there on the way back.
+  useEffect(() => { setTabMenu(false) }, [tab])
 
   // Keep the whole menu on screen. The launcher is a short strip — about three
   // rows of icons — so a menu opened in its lower half runs off the bottom
@@ -1470,6 +1497,37 @@ function App() {
               <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
             </svg>
           </button>
+          {/* The Dock's way out, and the mirror of the category pull-tab on the
+              other edge: the strip drops the bottom bar, so Apps and Files were
+              reachable only by Ctrl+←/→. One tab, one small menu — a bar of two
+              buttons would be the thing the strip exists to be rid of, and the
+              gutter it sits in costs the icons nothing. */}
+          {oneRow && (
+            <>
+              <button
+                className={`tab-handle ${tabMenu ? 'is-open' : ''}`}
+                // The window listener that closes the menu must not see the
+                // click that opened it, or the two cancel out.
+                onClick={(e) => { e.stopPropagation(); setTabMenu((v) => !v) }}
+                aria-label="Go to another tab"
+                aria-expanded={tabMenu}
+                title="Apps / Files  (Ctrl+← / →)"
+              >
+                {tabMenu ? '◀' : '▶'}
+              </button>
+              {tabMenu && (
+                <ul className="ctxmenu tabmenu" onClick={(e) => e.stopPropagation()}>
+                  {tabs.filter((t) => t !== 'Dock').map((t) => (
+                    <li key={t}>
+                      {/* No per-item key hint: Ctrl+←/→ walks the tabs rather
+                          than naming one, so it belongs on the tab's title. */}
+                      <button onClick={() => { setTabMenu(false); selectTab(t) }}>{t}</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
           {/* Pull-tab on the right edge, vertically centred: the way in and out
               of the category panel. It rides along as the panel slides open. */}
           <button
@@ -1561,9 +1619,9 @@ function App() {
 
       {/* The Dock tab drops the bottom bar entirely — tabs, breadcrumbs and the
           ✕ — because the bar is most of what the strip is not. What is left
-          reaches the same places: Ctrl+←/→ for the other tabs (which bring the
-          bar back with them), the hotkey or the tray to hide, and the strip's
-          own padding to drag the window. */}
+          reaches the same places: the left-edge pull-tab or Ctrl+←/→ for the
+          other tabs (which bring the bar back with them), the hotkey or the
+          tray to hide, and the strip's own padding to drag the window. */}
       {!oneRow && navBar}
 
       {/* Right-click context menu (Files). */}

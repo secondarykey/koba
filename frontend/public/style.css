@@ -627,6 +627,58 @@ body {
   display: none;
 }
 
+/* The way out of the strip: Dock drops the bottom bar, so without this Apps and
+   Files are reachable only from the keyboard. It is .cat-handle mirrored — same
+   size, same shape, the other gutter — so both edges of the strip read as one
+   idiom: a tab you pull, and something opens beside it. App.tsx renders it on
+   Dock only; every other tab has the bar. */
+.tab-handle {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px; /* stays within the grid's 20px left gutter */
+  height: 58px;
+  padding: 0;
+  font-size: 9px;
+  line-height: 1;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: none;
+  border-radius: 0 8px 8px 0;
+  cursor: pointer;
+  --wails-draggable: no-drag;
+  transition: color 0.15s, background 0.15s;
+}
+
+.tab-handle:hover,
+.tab-handle.is-open {
+  color: var(--text);
+  background: var(--panel-hover);
+}
+
+/* The menu itself: a context menu by every other measure, so it borrows that
+   styling and changes only where it sits — anchored to the tab rather than to a
+   click, and narrow, since two words is all it holds. Absolute, not fixed: it
+   belongs to the strip, which is what it hangs off. Both classes are named so
+   this wins on specificity rather than on being further down the file — the
+   rules it overrides are declared after it. */
+.ctxmenu.tabmenu {
+  position: absolute;
+  left: 18px; /* clear of the 14px tab */
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 108px;
+  /* The strip can be barely taller than the row it holds; the menu keeps the
+     same 8px margin the context menu does and scrolls if it must. */
+  max-height: calc(100% - 16px);
+}
+
 .item {
   position: relative; /* positioning context for the launch ring overlay */
   display: flex;
