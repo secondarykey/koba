@@ -3,6 +3,10 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
 import Settings from './Settings'
+import { initTouchDrag } from './touchdrag'
+
+// The runtime's drag support is mouse-only; this adds the touch half of it.
+initTouchDrag()
 
 // Every window shares this bundle; ?window=... picks the view (see main.go).
 const view = new URLSearchParams(window.location.search).get('window')
