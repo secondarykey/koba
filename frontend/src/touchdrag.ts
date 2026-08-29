@@ -23,6 +23,16 @@
  *    client coordinates would feed the window's own movement back in.
  *    `Window.SetPosition` takes DIPs, which is what CSS pixels are here.
  *
+ * 3. The screen coordinate of an event is the browser's *cached* window origin
+ *    plus the contact's position within the window, so an event generated while
+ *    a move is still in flight carries the origin from before it — and a target
+ *    computed from that overshoots by the move that has not landed yet. The
+ *    finger emits several events per frame, so the corrections chase each other
+ *    and the window shakes. `settledAt` is the fix: an event older than the
+ *    last completed move is thrown away rather than acted on, which also keeps
+ *    one call in flight at a time without a queue. A slow bridge therefore
+ *    coarsens the drag instead of making it wobble.
+ *
  * Mouse pointers are left to the runtime; handling them here as well would
  * drive the window twice for one gesture.
  *
@@ -99,24 +109,11 @@ export function initTouchDrag(): void {
   } | null = null
   let dragging = false
 
-  // One SetPosition in flight at a time: a finger emits a move per frame and
-  // each one is a round trip to Go, so a slow bridge should coarsen the drag
-  // rather than fall behind it. The newest target wins when the call returns.
+  // One move in flight, and only events generated after the last one landed are
+  // acted on — see (3) at the top. `settledAt` shares its clock with
+  // `event.timeStamp`, which is what makes the comparison meaningful.
   let inFlight = false
-  let pending: { x: number, y: number } | null = null
-
-  async function pump(): Promise<void> {
-    if (inFlight) return
-    inFlight = true
-    try {
-      while (pending) {
-        const to = pending
-        pending = null
-        await Window.SetPosition(to.x, to.y)
-      }
-    } catch { /* window gone, or a browser preview with nothing to move */ }
-    inFlight = false
-  }
+  let settledAt = 0
 
   // Set when a drag actually happened, so the click the webview synthesises
   // afterwards can be swallowed. Cleared by the next press rather than by the
@@ -127,7 +124,8 @@ export function initTouchDrag(): void {
     press = null
     dragging = false
     dragged = false
-    pending = null
+    inFlight = false
+    settledAt = 0
     if (e.pointerType === 'mouse' || !e.isPrimary) return
     const axis = dragAxis(e)
     if (!axis) return
@@ -158,14 +156,26 @@ export function initTouchDrag(): void {
     }
 
     e.preventDefault()
+
+    // Generated before the last move finished, so its screen coordinates are
+    // measured against a window origin that has since changed. Acting on it
+    // would overshoot; the next event carries the same finger anyway.
+    if (e.timeStamp < settledAt || inFlight) return
+
     const p = press
-    p.origin.then(o => {
-      // A release during the round trip ends the drag; a stale frame must not
-      // move the window afterwards.
-      if (press !== p) return
-      pending = { x: Math.round(o.x + dx), y: Math.round(o.y + dy) }
-      void pump()
-    })
+    inFlight = true
+    void (async () => {
+      try {
+        const o = await p.origin
+        // A release during the round trip ends the drag.
+        if (press !== p) return
+        await Window.SetPosition(Math.round(o.x + dx), Math.round(o.y + dy))
+      } catch { /* window gone, or a browser preview with nothing to move */
+      } finally {
+        settledAt = performance.now()
+        inFlight = false
+      }
+    })()
   }
 
   const onEnd = (e: PointerEvent) => {
@@ -173,7 +183,6 @@ export function initTouchDrag(): void {
     try { press.el.releasePointerCapture(press.id) } catch { /* already gone */ }
     press = null
     dragging = false
-    pending = null
   }
 
   const onClick = (e: Event) => {
