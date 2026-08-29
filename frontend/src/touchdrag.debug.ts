@@ -27,7 +27,7 @@ interface Sample { x: number, t: number }
 export interface Probe {
   down(): void
   move(e: PointerEvent, dx: number, dy: number): void
-  skip(reason: 'settle' | 'stale' | 'busy'): void
+  skip(reason: 'settle' | 'busy'): void
   ask(x: number, y: number): void
   got(x: number, y: number, ms: number): void
   end(): void
@@ -49,7 +49,7 @@ export function createProbe(readPosition: () => Promise<{ x: number, y: number }
   let moves = 0
   let mv = 'mv   —'
   let ask = 'ask  —'
-  let skips = { settle: 0, stale: 0, busy: 0 }
+  let skips = { settle: 0, busy: 0 }
   let asked: Sample[] = []
   let painting = 0
 
@@ -76,7 +76,7 @@ export function createProbe(readPosition: () => Promise<{ x: number, y: number }
         mv,
         ask,
         `osc  ${osc}px over ${OSC_WINDOW_MS}ms  (${asked.length} moves)`,
-        `skip settle ${skips.settle}  stale ${skips.stale}  busy ${skips.busy}`,
+        `skip settle ${skips.settle}  busy ${skips.busy}`,
       ].join('\n')
     })
   }
@@ -84,7 +84,7 @@ export function createProbe(readPosition: () => Promise<{ x: number, y: number }
   return {
     down() {
       moves = 0
-      skips = { settle: 0, stale: 0, busy: 0 }
+      skips = { settle: 0, busy: 0 }
       asked = []
       mv = 'mv   —'
       ask = 'ask  —'

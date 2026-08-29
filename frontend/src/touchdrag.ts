@@ -34,13 +34,30 @@
  *    several events a finger emits per frame into the one target that matters
  *    and gives the browser a frame to catch up in.
  *
- *    `SETTLE_PX` closes it. Neither end of this is exact — the window's DIP
- *    position is rounded off its physical one and back, and the browser rounds
- *    its own — so a still finger does not produce a still target, it produces
- *    one that disagrees with itself by a pixel or two. Asking for those moves
- *    is what a tremble is. A target within `SETTLE_PX` of the last one sent is
- *    therefore treated as the same target. A real drag covers far more than
- *    that in a frame, so nothing is lost.
+ *    None of that is enough on its own, because the cache is not merely late —
+ *    it is late by *exactly the move that is still in flight*. So a target
+ *    built while one is outstanding is short by that move, the window is asked
+ *    back, and the next target is long by the correction. Written out, with
+ *    `e` the error in the position last asked for:
+ *
+ *        e[n+1] = (1 - 2G)·e[n] + G·e[n-1]
+ *
+ *    where `G` is how much of the gap to the target each frame takes. At G = 1
+ *    — asking for the target outright, which is what this did — a root of that
+ *    sits at −1.62: the error alternates in sign and *grows*. It is not a
+ *    rounding wobble, it is an unstable loop, which is why it trembled through
+ *    a whole drag and only stopped once the finger was still enough for
+ *    `SETTLE_PX` to swallow it. The roots come inside the unit circle below
+ *    about G = 0.6, so `DAMPING` moves a *fraction* of the way each frame:
+ *    stable, and it converges in a few frames, which at 60 Hz is not visible.
+ *    It trails a fast drag by ten pixels or so and catches up when it slows —
+ *    the trade a window that shakes was never worth.
+ *
+ *    `SETTLE_PX` then absorbs the last pixel. Neither end of the arithmetic is
+ *    exact — the window's DIP position is rounded off its physical one and
+ *    back, and the browser rounds its own — so a still finger produces a target
+ *    that disagrees with itself by a pixel or two, and a move that small is
+ *    not worth asking for.
  *
  * Mouse pointers are left to the runtime; handling them here as well would
  * drive the window twice for one gesture.
@@ -63,7 +80,12 @@ import type { Probe } from './touchdrag.debug'
 // the press.
 const DRAG_THRESHOLD_PX = 6
 
-// How far a new target must be from the one already sent to be worth sending.
+// How much of the gap to the target to take each frame. Must stay under about
+// 0.6 or the loop in (3) above is unstable — this is the number that decides
+// whether the window follows the finger or shakes at it.
+const DAMPING = 0.5
+
+// How far a new position must be from the one already sent to be worth sending.
 // Below this it is the rounding at either end disagreeing with itself, not the
 // finger — see (3) above.
 const SETTLE_PX = 2
@@ -138,14 +160,14 @@ export function initTouchDrag(): void {
   let dragging = false
 
   // The loop that actually moves the window — see (3) at the top. `latest` is
-  // the newest displacement the finger has reported, `sent` the target the
-  // window was last asked for, and `settledAt` when that ask came back;
-  // it shares its clock with `event.timeStamp`, which is what makes comparing
-  // the two meaningful.
-  let latest: { dx: number, dy: number, t: number } | null = null
+  // where the finger has asked the window to be, `sent` where it was last
+  // actually asked to go. `latest` is *kept* rather than consumed: with the
+  // move damped, one frame only closes half the gap, and the rest is closed by
+  // the frames after it — including once the finger has stopped and there are
+  // no new events to carry it.
+  let latest: { dx: number, dy: number } | null = null
   let sent: { x: number, y: number } | null = null
   let inFlight = false
-  let settledAt = 0
   let frame = 0
 
   const tick = () => {
@@ -153,16 +175,11 @@ export function initTouchDrag(): void {
     if (!press || !dragging) return
     frame = requestAnimationFrame(tick)
 
-    // Nothing new, a call still out, or an event that describes the window as
-    // it was before the last move landed: all three would ask for a move that
-    // has already been made.
     if (!latest) return
     if (inFlight) { probe?.skip('busy'); return }
-    if (latest.t < settledAt) { probe?.skip('stale'); return }
 
     const p = press
     const { dx, dy } = latest
-    latest = null
     inFlight = true
     const at = performance.now()
     void (async () => {
@@ -170,22 +187,25 @@ export function initTouchDrag(): void {
         const o = await p.origin
         // A release during the round trip ends the drag.
         if (press !== p) return
-        const to = { x: Math.round(o.x + dx), y: Math.round(o.y + dy) }
-        // The rounding at either end disagrees with itself by a pixel or two,
-        // so a still finger still produces a slightly different target every
-        // frame. Asking for those is the tremble.
-        if (sent
-          && Math.abs(to.x - sent.x) < SETTLE_PX
-          && Math.abs(to.y - sent.y) < SETTLE_PX) { probe?.skip('settle'); return }
+        // Where the finger says the window should be, and where it is now.
+        // Taking the whole gap in one frame is the unstable case in (3): move a
+        // damped fraction of it instead and let the next frames close in.
+        const target = { x: o.x + dx, y: o.y + dy }
+        const from = sent ?? o
+        const to = {
+          x: Math.round(from.x + (target.x - from.x) * DAMPING),
+          y: Math.round(from.y + (target.y - from.y) * DAMPING),
+        }
+        // A move of a pixel or two is the rounding at either end disagreeing
+        // with itself, not the finger. Asking for those is the tremble.
+        if (Math.abs(to.x - from.x) < SETTLE_PX
+          && Math.abs(to.y - from.y) < SETTLE_PX) { probe?.skip('settle'); return }
         sent = to
         probe?.ask(to.x, to.y)
         await Window.SetPosition(to.x, to.y)
         probe?.got(to.x, to.y, performance.now() - at)
       } catch { /* window gone, or a browser preview with nothing to move */
-      } finally {
-        settledAt = performance.now()
-        inFlight = false
-      }
+      } finally { inFlight = false }
     })()
   }
 
@@ -201,7 +221,6 @@ export function initTouchDrag(): void {
     latest = null
     sent = null
     inFlight = false
-    settledAt = 0
     cancelAnimationFrame(frame)
     frame = 0
     if (e.pointerType === 'mouse' || !e.isPrimary) return
@@ -238,19 +257,29 @@ export function initTouchDrag(): void {
     // The move itself is left to the frame loop: a finger reports several times
     // per frame and only the last of them says anything the window can act on.
     e.preventDefault()
-    latest = { dx, dy, t: e.timeStamp }
+    latest = { dx, dy }
     probe?.move(e, dx, dy)
   }
 
   const onEnd = (e: PointerEvent) => {
     if (!press || e.pointerId !== press.id) return
-    try { press.el.releasePointerCapture(press.id) } catch { /* already gone */ }
+    const p = press
+    const last = dragging ? latest : null
+    try { p.el.releasePointerCapture(p.id) } catch { /* already gone */ }
     press = null
     dragging = false
     latest = null
     cancelAnimationFrame(frame)
     frame = 0
     probe?.end()
+
+    // Damping means the window is still short of where the finger left it, and
+    // there are no more frames to close the gap. This last move takes it whole:
+    // the gesture is over, so nothing can be fed back into it.
+    if (!last) return
+    void p.origin
+      .then(o => Window.SetPosition(Math.round(o.x + last.dx), Math.round(o.y + last.dy)))
+      .catch(() => {})
   }
 
   const onClick = (e: Event) => {
