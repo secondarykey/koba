@@ -1,28 +1,42 @@
 /* Dragging the frameless window with a finger.
  *
- * Wails' own drag support (`@wailsio/runtime`'s drag.ts) listens for
- * `mousedown` / `mousemove` / `mouseup` only, and starts the native move loop
- * when a *mousemove* arrives after a press on an element whose computed
- * `--wails-draggable` is `drag`. Touch never gets there: WebView2 emits
- * pointer/touch events for a finger and only synthesises the compatibility
- * mouse events once a gesture has been recognised as a *tap* — a press-and-move
- * is a pan, so no `mousemove` is ever produced and the drag is never armed.
- * There is no `pointerdown` listener in the runtime to pick it up either, since
- * its mobile check treats a Windows touchscreen as a desktop.
+ * Two things are missing for touch, and both are fixed here.
  *
- * So this repeats the same three steps on pointer events, which see the finger:
- * arm on a press over a drag region, and hand over to Go once the finger has
- * moved far enough to mean a drag rather than a tap. The message is the one the
- * runtime sends (`wails:drag`); Go answers it with ReleaseCapture +
- * WM_NCLBUTTONDOWN/HTCAPTION, and Windows' move loop then follows the contact.
+ * 1. Wails' own drag support (`@wailsio/runtime`'s drag.ts) listens for
+ *    `mousedown` / `mousemove` / `mouseup` only. Touch never gets there:
+ *    WebView2 emits pointer/touch events for a finger and synthesises the
+ *    compatibility mouse events only once a gesture has been recognised as a
+ *    *tap* — a press-and-move is a pan, so no `mousemove` is ever produced and
+ *    the drag is never armed. Its mobile check treats a Windows touchscreen as
+ *    a desktop, so nothing else picks the gesture up either. Pointer events do
+ *    see the finger, so the same three steps are repeated on those.
  *
- * Mouse pointers are left alone — the runtime already handles those, and doing
- * it twice would post the message twice for one gesture.
+ * 2. The message the runtime sends (`wails:drag`) is a dead end for touch.
+ *    Go answers it with ReleaseCapture + WM_NCLBUTTONDOWN/HTCAPTION, which
+ *    starts Windows' modal move loop — and that loop tracks *mouse* messages.
+ *    The contact is already owned by WebView2's pointer-aware window, so it is
+ *    never promoted to mouse input, and the loop sits there following nothing.
+ *    So the window is moved from here instead: remember where it and the finger
+ *    started, and call `Window.SetPosition` with the accumulated displacement.
+ *    Screen coordinates are what make that stable — they do not move when the
+ *    window does, so the delta stays a measure of the finger alone, whereas
+ *    client coordinates would feed the window's own movement back in.
+ *    `Window.SetPosition` takes DIPs, which is what CSS pixels are here.
  *
- * The other half of this lives in style.css: a drag region also needs
- * `touch-action: none`, or the browser claims the gesture as a pan and cancels
- * the pointer before it has moved far enough to count.
+ * Mouse pointers are left to the runtime; handling them here as well would
+ * drive the window twice for one gesture.
+ *
+ * The other half of this lives in style.css. A gesture the browser has claimed
+ * as a pan is cancelled before it has moved far enough to count, so what can be
+ * dragged is decided by `touch-action` — and it is read back here rather than
+ * listed a second time. `none` frees the gesture entirely; `pan-y` (the tiled
+ * grid, which scrolls vertically and does nothing horizontally) leaves the
+ * horizontal axis free, so a sideways drag moves the window while an up-down
+ * one still scrolls the icons; anything else means the browser owns the
+ * gesture and this stays out of it.
  */
+
+import { Window } from '@wailsio/runtime'
 
 // Far enough to be a drag rather than a tap. A finger is much less steady than
 // a mouse, which is why this waits for movement at all instead of starting on
@@ -31,61 +45,135 @@ const DRAG_THRESHOLD_PX = 6
 
 let started = false
 
-// Where the runtime posts to, in its order of preference (system.ts).
-function invoke(msg: string): void {
-  const w = window as any
-  try {
-    if (w.chrome?.webview?.postMessage) { w.chrome.webview.postMessage(msg); return }
-    if (w.webkit?.messageHandlers?.external?.postMessage) {
-      w.webkit.messageHandlers.external.postMessage(msg); return
-    }
-    w.wails?.invoke?.(msg)
-  } catch { /* browser preview: nothing to drag */ }
+// Which axes a press may be dragged along: both, one, or — the common case —
+// none, because the element is not a drag region or the browser has kept the
+// gesture for panning.
+type Axis = 'both' | 'x' | 'y' | null
+
+// Wails' rule for the first half, restated because drag.ts does not export it:
+// --wails-draggable is inherited through the computed style, so the element
+// under the finger decides on its own, and a point outside its client box is on
+// a scrollbar. touch-action then says how much of the gesture is ours.
+function dragAxis(e: PointerEvent): Axis {
+  const el = e.target
+  if (!(el instanceof Element)) return null
+  const style = getComputedStyle(el)
+  if (style.getPropertyValue('--wails-draggable').trim() !== 'drag') return null
+  if (e.offsetX < 0 || e.offsetX >= el.clientWidth) return null
+  if (e.offsetY < 0 || e.offsetY >= el.clientHeight) return null
+
+  const ta = style.touchAction
+  if (ta === 'none') return 'both'
+  const panX = ta.includes('pan-x') || ta.includes('pan-left') || ta.includes('pan-right')
+  const panY = ta.includes('pan-y') || ta.includes('pan-up') || ta.includes('pan-down')
+  // The axis the browser is *not* panning along is the one left for us.
+  if (panY && !panX) return 'x'
+  if (panX && !panY) return 'y'
+  return null
 }
 
-// Wails' rule, restated because drag.ts does not export it: the property is
-// inherited through the computed style, so the element under the finger decides
-// on its own, and a point outside its client box is on a scrollbar.
-function isDraggable(e: PointerEvent): boolean {
-  const el = e.target
-  if (!(el instanceof Element)) return false
-  if (getComputedStyle(el).getPropertyValue('--wails-draggable').trim() !== 'drag') return false
-  return e.offsetX >= 0 && e.offsetX < el.clientWidth
-    && e.offsetY >= 0 && e.offsetY < el.clientHeight
+// Has the finger moved enough to mean a drag rather than a tap? On a
+// single-axis surface the movement must also *lead* on that axis: the browser
+// is still free to pan the other one, and it cancels the pointer the moment it
+// decides to, so a drag armed off the panning axis would be taken away mid-way.
+function pastThreshold(axis: Exclude<Axis, null>, dx: number, dy: number): boolean {
+  if (axis === 'x') return Math.abs(dx) >= DRAG_THRESHOLD_PX && Math.abs(dx) > Math.abs(dy)
+  if (axis === 'y') return Math.abs(dy) >= DRAG_THRESHOLD_PX && Math.abs(dy) > Math.abs(dx)
+  return Math.abs(dx) >= DRAG_THRESHOLD_PX || Math.abs(dy) >= DRAG_THRESHOLD_PX
 }
 
 export function initTouchDrag(): void {
   if (started) return
   started = true
 
-  // The press that armed a possible drag: null once it has become one, or once
-  // the gesture is over.
-  let armed: { id: number, x: number, y: number } | null = null
-  // Set when a drag was actually handed to Go, so the tap-equivalent click the
-  // webview synthesises afterwards can be swallowed. Windows' move loop eats
-  // the release, so this is cleared by the *next* press rather than by an up.
+  // The press that may become a drag. `origin` is where the window was when it
+  // started, fetched at once so the answer is back before the finger has moved
+  // far enough; a press that ends as a tap simply throws it away.
+  let press: {
+    id: number
+    el: Element
+    axis: Exclude<Axis, null>
+    x: number
+    y: number
+    origin: Promise<{ x: number, y: number }>
+  } | null = null
+  let dragging = false
+
+  // One SetPosition in flight at a time: a finger emits a move per frame and
+  // each one is a round trip to Go, so a slow bridge should coarsen the drag
+  // rather than fall behind it. The newest target wins when the call returns.
+  let inFlight = false
+  let pending: { x: number, y: number } | null = null
+
+  async function pump(): Promise<void> {
+    if (inFlight) return
+    inFlight = true
+    try {
+      while (pending) {
+        const to = pending
+        pending = null
+        await Window.SetPosition(to.x, to.y)
+      }
+    } catch { /* window gone, or a browser preview with nothing to move */ }
+    inFlight = false
+  }
+
+  // Set when a drag actually happened, so the click the webview synthesises
+  // afterwards can be swallowed. Cleared by the next press rather than by the
+  // release, which may never arrive at the element we started on.
   let dragged = false
 
   const onDown = (e: PointerEvent) => {
-    armed = null
+    press = null
+    dragging = false
     dragged = false
+    pending = null
     if (e.pointerType === 'mouse' || !e.isPrimary) return
-    if (!isDraggable(e)) return
-    armed = { id: e.pointerId, x: e.clientX, y: e.clientY }
+    const axis = dragAxis(e)
+    if (!axis) return
+    const el = e.target as Element
+    press = {
+      id: e.pointerId,
+      el,
+      axis,
+      x: e.screenX,
+      y: e.screenY,
+      origin: Window.Position().then(p => ({ x: p.x, y: p.y })),
+    }
   }
 
   const onMove = (e: PointerEvent) => {
-    if (!armed || e.pointerId !== armed.id) return
-    if (Math.abs(e.clientX - armed.x) < DRAG_THRESHOLD_PX
-      && Math.abs(e.clientY - armed.y) < DRAG_THRESHOLD_PX) return
-    armed = null
-    dragged = true
+    if (!press || e.pointerId !== press.id) return
+    const dx = e.screenX - press.x
+    const dy = e.screenY - press.y
+
+    if (!dragging) {
+      if (!pastThreshold(press.axis, dx, dy)) return
+      dragging = true
+      dragged = true
+      // The window slides out from under the finger, so without capture the
+      // moves would start landing on whatever ends up beneath it — or on
+      // nothing at all once the pointer is outside the window.
+      try { press.el.setPointerCapture(press.id) } catch { /* not capturable */ }
+    }
+
     e.preventDefault()
-    invoke('wails:drag')
+    const p = press
+    p.origin.then(o => {
+      // A release during the round trip ends the drag; a stale frame must not
+      // move the window afterwards.
+      if (press !== p) return
+      pending = { x: Math.round(o.x + dx), y: Math.round(o.y + dy) }
+      void pump()
+    })
   }
 
   const onEnd = (e: PointerEvent) => {
-    if (armed && e.pointerId === armed.id) armed = null
+    if (!press || e.pointerId !== press.id) return
+    try { press.el.releasePointerCapture(press.id) } catch { /* already gone */ }
+    press = null
+    dragging = false
+    pending = null
   }
 
   const onClick = (e: Event) => {

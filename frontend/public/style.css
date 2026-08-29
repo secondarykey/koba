@@ -238,18 +238,27 @@ body {
 /* --- Dragging with a finger ---
    A touch drag is a pan as far as the browser is concerned: it swallows the
    gesture and cancels the pointer before touchdrag.ts can tell a drag from a
-   tap. touch-action: none is what hands the gesture over instead, so it goes on
-   every drag surface that has nothing of its own to pan — the bottom bar, the
-   empty state, and the Dock strip's wrapper, which does not scroll.
-   The tiled .grid-wrap is deliberately left out: it *is* the scroller, and a
-   window that moved instead of scrolling the icons would be the worse trade.
-   So on Apps and Files a finger drags the window by the bottom bar, which is
-   the title bar's job anyway, while a mouse still drags from anywhere empty. */
+   tap. touch-action is what hands it over, and it is also where the rule
+   *lives* — touchdrag.ts reads it back rather than keeping a second list.
+   `none` on everything that has nothing of its own to pan: the bottom bar, the
+   empty state, and the Dock strip, whose row is translated rather than
+   scrolled. */
 .tabs,
 .nav-spacer,
 .empty,
-.dock-layout .grid-wrap {
+.dock-layout .grid-wrap,
+.dock-layout .grid {
   touch-action: none;
+}
+
+/* The tiled grid is the one surface with a claim of its own, and it only ever
+   scrolls vertically — so the axis it does not use is free for the window. A
+   sideways drag over the icons moves the launcher; up and down still scrolls
+   it. (A mouse drags from anywhere empty, as before; touch-action is not
+   consulted for one.) */
+.grid-wrap,
+.grid {
+  touch-action: pan-y;
 }
 
 .tab {
