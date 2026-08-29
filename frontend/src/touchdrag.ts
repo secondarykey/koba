@@ -56,6 +56,7 @@
  */
 
 import { Window } from '@wailsio/runtime'
+import type { Probe } from './touchdrag.debug'
 
 // Far enough to be a drag rather than a tap. A finger is much less steady than
 // a mouse, which is why this waits for movement at all instead of starting on
@@ -110,6 +111,19 @@ export function initTouchDrag(): void {
   if (started) return
   started = true
 
+  // An on-screen readout of what the loop is doing, dev builds only — the
+  // numbers are unreadable from anywhere else while a finger is holding the
+  // window. The import is dynamic so a release build drops the module entirely.
+  let probe: Probe | null = null
+  if (import.meta.env.DEV) {
+    void import('./touchdrag.debug').then(m => {
+      probe = m.createProbe(
+        () => Window.Position().then(p => ({ x: p.x, y: p.y })),
+        async () => ({ width: await Window.Width(), height: await Window.Height() }),
+      )
+    })
+  }
+
   // The press that may become a drag. `origin` is where the window was when it
   // started, fetched at once so the answer is back before the finger has moved
   // far enough; a press that ends as a tap simply throws it away.
@@ -142,12 +156,15 @@ export function initTouchDrag(): void {
     // Nothing new, a call still out, or an event that describes the window as
     // it was before the last move landed: all three would ask for a move that
     // has already been made.
-    if (!latest || inFlight || latest.t < settledAt) return
+    if (!latest) return
+    if (inFlight) { probe?.skip('busy'); return }
+    if (latest.t < settledAt) { probe?.skip('stale'); return }
 
     const p = press
     const { dx, dy } = latest
     latest = null
     inFlight = true
+    const at = performance.now()
     void (async () => {
       try {
         const o = await p.origin
@@ -159,9 +176,11 @@ export function initTouchDrag(): void {
         // frame. Asking for those is the tremble.
         if (sent
           && Math.abs(to.x - sent.x) < SETTLE_PX
-          && Math.abs(to.y - sent.y) < SETTLE_PX) return
+          && Math.abs(to.y - sent.y) < SETTLE_PX) { probe?.skip('settle'); return }
         sent = to
+        probe?.ask(to.x, to.y)
         await Window.SetPosition(to.x, to.y)
+        probe?.got(to.x, to.y, performance.now() - at)
       } catch { /* window gone, or a browser preview with nothing to move */
       } finally {
         settledAt = performance.now()
@@ -197,6 +216,7 @@ export function initTouchDrag(): void {
       y: e.screenY,
       origin: Window.Position().then(p => ({ x: p.x, y: p.y })),
     }
+    probe?.down()
   }
 
   const onMove = (e: PointerEvent) => {
@@ -219,6 +239,7 @@ export function initTouchDrag(): void {
     // per frame and only the last of them says anything the window can act on.
     e.preventDefault()
     latest = { dx, dy, t: e.timeStamp }
+    probe?.move(e, dx, dy)
   }
 
   const onEnd = (e: PointerEvent) => {
@@ -229,6 +250,7 @@ export function initTouchDrag(): void {
     latest = null
     cancelAnimationFrame(frame)
     frame = 0
+    probe?.end()
   }
 
   const onClick = (e: Event) => {
