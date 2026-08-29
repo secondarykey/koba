@@ -23,15 +23,24 @@
  *    client coordinates would feed the window's own movement back in.
  *    `Window.SetPosition` takes DIPs, which is what CSS pixels are here.
  *
- * 3. The screen coordinate of an event is the browser's *cached* window origin
- *    plus the contact's position within the window, so an event generated while
- *    a move is still in flight carries the origin from before it — and a target
- *    computed from that overshoots by the move that has not landed yet. The
- *    finger emits several events per frame, so the corrections chase each other
- *    and the window shakes. `settledAt` is the fix: an event older than the
- *    last completed move is thrown away rather than acted on, which also keeps
- *    one call in flight at a time without a queue. A slow bridge therefore
- *    coarsens the drag instead of making it wobble.
+ * 3. It shakes unless the loop is closed carefully, and three things do that
+ *    together. A screen coordinate is not measured — it is the browser's
+ *    *cached* window origin plus the contact's position within the window — so
+ *    while a move is in flight the events still describe the window as it was,
+ *    and a target built from one asks for a move that has already been made.
+ *    So: only one call is in flight at a time; events older than the last
+ *    completed move (`settledAt`) are dropped rather than acted on; and the
+ *    whole thing is paced by `requestAnimationFrame`, which collapses the
+ *    several events a finger emits per frame into the one target that matters
+ *    and gives the browser a frame to catch up in.
+ *
+ *    `SETTLE_PX` closes it. Neither end of this is exact — the window's DIP
+ *    position is rounded off its physical one and back, and the browser rounds
+ *    its own — so a still finger does not produce a still target, it produces
+ *    one that disagrees with itself by a pixel or two. Asking for those moves
+ *    is what a tremble is. A target within `SETTLE_PX` of the last one sent is
+ *    therefore treated as the same target. A real drag covers far more than
+ *    that in a frame, so nothing is lost.
  *
  * Mouse pointers are left to the runtime; handling them here as well would
  * drive the window twice for one gesture.
@@ -52,6 +61,11 @@ import { Window } from '@wailsio/runtime'
 // a mouse, which is why this waits for movement at all instead of starting on
 // the press.
 const DRAG_THRESHOLD_PX = 6
+
+// How far a new target must be from the one already sent to be worth sending.
+// Below this it is the rounding at either end disagreeing with itself, not the
+// finger — see (3) above.
+const SETTLE_PX = 2
 
 let started = false
 
@@ -109,11 +123,52 @@ export function initTouchDrag(): void {
   } | null = null
   let dragging = false
 
-  // One move in flight, and only events generated after the last one landed are
-  // acted on — see (3) at the top. `settledAt` shares its clock with
-  // `event.timeStamp`, which is what makes the comparison meaningful.
+  // The loop that actually moves the window — see (3) at the top. `latest` is
+  // the newest displacement the finger has reported, `sent` the target the
+  // window was last asked for, and `settledAt` when that ask came back;
+  // it shares its clock with `event.timeStamp`, which is what makes comparing
+  // the two meaningful.
+  let latest: { dx: number, dy: number, t: number } | null = null
+  let sent: { x: number, y: number } | null = null
   let inFlight = false
   let settledAt = 0
+  let frame = 0
+
+  const tick = () => {
+    frame = 0
+    if (!press || !dragging) return
+    frame = requestAnimationFrame(tick)
+
+    // Nothing new, a call still out, or an event that describes the window as
+    // it was before the last move landed: all three would ask for a move that
+    // has already been made.
+    if (!latest || inFlight || latest.t < settledAt) return
+
+    const p = press
+    const { dx, dy } = latest
+    latest = null
+    inFlight = true
+    void (async () => {
+      try {
+        const o = await p.origin
+        // A release during the round trip ends the drag.
+        if (press !== p) return
+        const to = { x: Math.round(o.x + dx), y: Math.round(o.y + dy) }
+        // The rounding at either end disagrees with itself by a pixel or two,
+        // so a still finger still produces a slightly different target every
+        // frame. Asking for those is the tremble.
+        if (sent
+          && Math.abs(to.x - sent.x) < SETTLE_PX
+          && Math.abs(to.y - sent.y) < SETTLE_PX) return
+        sent = to
+        await Window.SetPosition(to.x, to.y)
+      } catch { /* window gone, or a browser preview with nothing to move */
+      } finally {
+        settledAt = performance.now()
+        inFlight = false
+      }
+    })()
+  }
 
   // Set when a drag actually happened, so the click the webview synthesises
   // afterwards can be swallowed. Cleared by the next press rather than by the
@@ -124,8 +179,12 @@ export function initTouchDrag(): void {
     press = null
     dragging = false
     dragged = false
+    latest = null
+    sent = null
     inFlight = false
     settledAt = 0
+    cancelAnimationFrame(frame)
+    frame = 0
     if (e.pointerType === 'mouse' || !e.isPrimary) return
     const axis = dragAxis(e)
     if (!axis) return
@@ -153,29 +212,13 @@ export function initTouchDrag(): void {
       // moves would start landing on whatever ends up beneath it — or on
       // nothing at all once the pointer is outside the window.
       try { press.el.setPointerCapture(press.id) } catch { /* not capturable */ }
+      frame = requestAnimationFrame(tick)
     }
 
+    // The move itself is left to the frame loop: a finger reports several times
+    // per frame and only the last of them says anything the window can act on.
     e.preventDefault()
-
-    // Generated before the last move finished, so its screen coordinates are
-    // measured against a window origin that has since changed. Acting on it
-    // would overshoot; the next event carries the same finger anyway.
-    if (e.timeStamp < settledAt || inFlight) return
-
-    const p = press
-    inFlight = true
-    void (async () => {
-      try {
-        const o = await p.origin
-        // A release during the round trip ends the drag.
-        if (press !== p) return
-        await Window.SetPosition(Math.round(o.x + dx), Math.round(o.y + dy))
-      } catch { /* window gone, or a browser preview with nothing to move */
-      } finally {
-        settledAt = performance.now()
-        inFlight = false
-      }
-    })()
+    latest = { dx, dy, t: e.timeStamp }
   }
 
   const onEnd = (e: PointerEvent) => {
@@ -183,6 +226,9 @@ export function initTouchDrag(): void {
     try { press.el.releasePointerCapture(press.id) } catch { /* already gone */ }
     press = null
     dragging = false
+    latest = null
+    cancelAnimationFrame(frame)
+    frame = 0
   }
 
   const onClick = (e: Event) => {
