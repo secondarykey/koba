@@ -1,6 +1,6 @@
 /* Dragging the frameless window with a finger.
  *
- * Two things are missing for touch, and both are fixed here.
+ * Three things are missing for touch, and all three are fixed here.
  *
  * 1. Wails' own drag support (`@wailsio/runtime`'s drag.ts) listens for
  *    `mousedown` / `mousemove` / `mouseup` only. Touch never gets there:
@@ -16,48 +16,43 @@
  *    starts Windows' modal move loop — and that loop tracks *mouse* messages.
  *    The contact is already owned by WebView2's pointer-aware window, so it is
  *    never promoted to mouse input, and the loop sits there following nothing.
- *    So the window is moved from here instead: remember where it and the finger
- *    started, and call `Window.SetPosition` with the accumulated displacement.
- *    Screen coordinates are what make that stable — they do not move when the
- *    window does, so the delta stays a measure of the finger alone, whereas
- *    client coordinates would feed the window's own movement back in.
- *    `Window.SetPosition` takes DIPs, which is what CSS pixels are here.
+ *    So the window is moved from here instead, with `Window.SetPosition`, which
+ *    takes DIPs — what CSS pixels are here.
  *
- * 3. It shakes unless the loop is closed carefully, and three things do that
- *    together. A screen coordinate is not measured — it is the browser's
- *    *cached* window origin plus the contact's position within the window — so
- *    while a move is in flight the events still describe the window as it was,
- *    and a target built from one asks for a move that has already been made.
- *    So: only one call is in flight at a time; events older than the last
- *    completed move (`settledAt`) are dropped rather than acted on; and the
- *    whole thing is paced by `requestAnimationFrame`, which collapses the
- *    several events a finger emits per frame into the one target that matters
- *    and gives the browser a frame to catch up in.
+ * 3. Which coordinate the move is computed from decides whether this works at
+ *    all, and only one of the two is safe.
  *
- *    None of that is enough on its own, because the cache is not merely late —
- *    it is late by *exactly the move that is still in flight*. So a target
- *    built while one is outstanding is short by that move, the window is asked
- *    back, and the next target is long by the correction. Written out, with
- *    `e` the error in the position last asked for:
+ *    A **screen** coordinate is not measured. Windows delivers the contact
+ *    relative to the window, and the renderer reconstructs the screen position
+ *    by adding the window origin it has cached — a cache that is late by
+ *    exactly the move still in flight. Computing a target from it therefore
+ *    asks for a move that has already been made: the window is pulled back, the
+ *    next target overcorrects, and with `e` the error in the position last
+ *    asked for and `G` the fraction of the gap taken per frame,
  *
  *        e[n+1] = (1 - 2G)·e[n] + G·e[n-1]
  *
- *    where `G` is how much of the gap to the target each frame takes. At G = 1
- *    — asking for the target outright, which is what this did — a root of that
- *    sits at −1.62: the error alternates in sign and *grows*. It is not a
- *    rounding wobble, it is an unstable loop, which is why it trembled through
- *    a whole drag and only stopped once the finger was still enough for
- *    `SETTLE_PX` to swallow it. The roots come inside the unit circle below
- *    about G = 0.6, so `DAMPING` moves a *fraction* of the way each frame:
- *    stable, and it converges in a few frames, which at 60 Hz is not visible.
- *    It trails a fast drag by ten pixels or so and catches up when it slows —
- *    the trade a window that shakes was never worth.
+ *    which at G = 1 puts a root at −1.62 — the error alternates in sign and
+ *    *grows*. That was a visible tremble through a whole drag. Damping it (the
+ *    roots come inside the unit circle below about G = 0.6) held the window
+ *    still, at the price of trailing the finger by however far it travelled
+ *    during the loop's settling time.
  *
- *    `SETTLE_PX` then absorbs the last pixel. Neither end of the arithmetic is
- *    exact — the window's DIP position is rounded off its physical one and
- *    back, and the browser rounds its own — so a still finger produces a target
- *    that disagrees with itself by a pixel or two, and a move that small is
- *    not worth asking for.
+ *    A **client** coordinate has none of that: it is what Windows itself
+ *    reports, against the window where it really is. So the finger's distance
+ *    from the point it grabbed — `drift` below — is the exact distance the
+ *    window still has to travel, in the window's own frame, with no cache and
+ *    no scale in between. Apply it whole and the drift is zero again. There is
+ *    no gap to close over several frames, so there is nothing to damp and
+ *    nothing to lag: the window goes where the finger has put it.
+ *
+ *    The one thing left is that an event generated while a move was in flight
+ *    describes a window that has since moved, so its drift still contains a
+ *    correction already sent. `unseen` holds exactly that — every correction
+ *    issued is added to it, and an event new enough to have seen them all
+ *    (`settledAt`) clears it. Subtracting it is what stops a correction being
+ *    counted twice, which is the whole of what made the screen-coordinate
+ *    version unstable.
  *
  * Mouse pointers are left to the runtime; handling them here as well would
  * drive the window twice for one gesture.
@@ -79,14 +74,11 @@ import { Window } from '@wailsio/runtime'
 // the press.
 const DRAG_THRESHOLD_PX = 6
 
-// How much of the gap to the target to take each frame. Must stay under about
-// 0.6 or the loop in (3) above is unstable — this is the number that decides
-// whether the window follows the finger or shakes at it.
-const DAMPING = 0.5
-
-// How far a new position must be from the one already sent to be worth sending.
-// Below this it is the rounding at either end disagreeing with itself, not the
-// finger — see (3) above.
+// A correction smaller than this is not the finger, it is the rounding at
+// either end disagreeing with itself — the window's DIP position is rounded off
+// its physical one and back, and the browser rounds its own. Asking for moves
+// that small is a tremble; ignoring them costs nothing, since a drift that
+// really is growing crosses the threshold within a frame or two.
 const SETTLE_PX = 2
 
 let started = false
@@ -95,6 +87,8 @@ let started = false
 // none, because the element is not a drag region or the browser has kept the
 // gesture for panning.
 type Axis = 'both' | 'x' | 'y' | null
+
+interface Point { x: number, y: number }
 
 // Wails' rule for the first half, restated because drag.ts does not export it:
 // --wails-draggable is inherited through the computed style, so the element
@@ -132,62 +126,60 @@ export function initTouchDrag(): void {
   if (started) return
   started = true
 
-  // The press that may become a drag. `origin` is where the window was when it
-  // started, fetched at once so the answer is back before the finger has moved
-  // far enough; a press that ends as a tap simply throws it away.
+  // The press that may become a drag. The grab point is in client coordinates
+  // — see (3) — and `origin` is where the window was when the press landed,
+  // asked for at once so the answer is back before the finger has moved far
+  // enough to need it. A press that ends as a tap simply throws it away.
   let press: {
     id: number
     el: Element
     axis: Exclude<Axis, null>
-    x: number
-    y: number
-    origin: Promise<{ x: number, y: number }>
+    grab: Point
+    origin: Promise<Point>
   } | null = null
   let dragging = false
 
-  // The loop that actually moves the window — see (3) at the top. `latest` is
-  // where the finger has asked the window to be, `sent` where it was last
-  // actually asked to go. `latest` is *kept* rather than consumed: with the
-  // move damped, one frame only closes half the gap, and the rest is closed by
-  // the frames after it — including once the finger has stopped and there are
-  // no new events to carry it.
-  let latest: { dx: number, dy: number } | null = null
-  let sent: { x: number, y: number } | null = null
+  // How far the finger has slipped from the point it grabbed: the distance the
+  // window still owes it. `unseen` is the part of that already asked for but
+  // not yet visible to the events being read, `sent` where the window was last
+  // asked to go, and `settledAt` when that ask came back — it shares its clock
+  // with `event.timeStamp`, which is what makes comparing the two meaningful.
+  let drift: Point | null = null
+  let unseen: Point = { x: 0, y: 0 }
+  let sent: Point | null = null
   let inFlight = false
+  let settledAt = 0
   let frame = 0
 
+  // One move at a time, paced by the frame: a finger reports several times per
+  // frame and only the last of them says anything the window can act on.
   const tick = () => {
     frame = 0
     if (!press || !dragging) return
     frame = requestAnimationFrame(tick)
-
-    if (!latest || inFlight) return
+    if (!drift || inFlight) return
 
     const p = press
-    const { dx, dy } = latest
+    const d = drift
     inFlight = true
     void (async () => {
       try {
-        const o = await p.origin
+        const from = sent ?? await p.origin
         // A release during the round trip ends the drag.
         if (press !== p) return
-        // Where the finger says the window should be, and where it is now.
-        // Taking the whole gap in one frame is the unstable case in (3): move a
-        // damped fraction of it instead and let the next frames close in.
-        const target = { x: o.x + dx, y: o.y + dy }
-        const from = sent ?? o
-        const to = {
-          x: Math.round(from.x + (target.x - from.x) * DAMPING),
-          y: Math.round(from.y + (target.y - from.y) * DAMPING),
-        }
-        // A move of a pixel or two is the rounding at either end disagreeing
-        // with itself, not the finger. Asking for those is the tremble.
-        if (Math.abs(to.x - from.x) < SETTLE_PX
-          && Math.abs(to.y - from.y) < SETTLE_PX) return
-        sent = to
-        await Window.SetPosition(to.x, to.y)
+        sent = from
+
+        const by = { x: Math.round(d.x - unseen.x), y: Math.round(d.y - unseen.y) }
+        if (Math.abs(by.x) < SETTLE_PX && Math.abs(by.y) < SETTLE_PX) return
+
+        unseen = { x: unseen.x + by.x, y: unseen.y + by.y }
+        sent = { x: from.x + by.x, y: from.y + by.y }
+        await Window.SetPosition(sent.x, sent.y)
       } catch { /* window gone, or a browser preview with nothing to move */
-      } finally { inFlight = false }
+      } finally {
+        settledAt = performance.now()
+        inFlight = false
+      }
     })()
   }
 
@@ -200,31 +192,33 @@ export function initTouchDrag(): void {
     press = null
     dragging = false
     dragged = false
-    latest = null
+    drift = null
     sent = null
+    unseen = { x: 0, y: 0 }
     inFlight = false
+    settledAt = 0
     cancelAnimationFrame(frame)
     frame = 0
     if (e.pointerType === 'mouse' || !e.isPrimary) return
     const axis = dragAxis(e)
     if (!axis) return
-    const el = e.target as Element
     press = {
       id: e.pointerId,
-      el,
+      el: e.target as Element,
       axis,
-      x: e.screenX,
-      y: e.screenY,
+      grab: { x: e.clientX, y: e.clientY },
       origin: Window.Position().then(p => ({ x: p.x, y: p.y })),
     }
   }
 
   const onMove = (e: PointerEvent) => {
     if (!press || e.pointerId !== press.id) return
-    const dx = e.screenX - press.x
-    const dy = e.screenY - press.y
+    const dx = e.clientX - press.grab.x
+    const dy = e.clientY - press.grab.y
 
     if (!dragging) {
+      // Nothing has moved the window yet, so the drift is still the finger's
+      // own displacement and can be measured against the threshold directly.
       if (!pastThreshold(press.axis, dx, dy)) return
       dragging = true
       dragged = true
@@ -235,30 +229,21 @@ export function initTouchDrag(): void {
       frame = requestAnimationFrame(tick)
     }
 
-    // The move itself is left to the frame loop: a finger reports several times
-    // per frame and only the last of them says anything the window can act on.
     e.preventDefault()
-    latest = { dx, dy }
+    // New enough to have seen every move asked for so far, so none of them is
+    // still hiding in this drift.
+    if (e.timeStamp >= settledAt) unseen = { x: 0, y: 0 }
+    drift = { x: dx, y: dy }
   }
 
   const onEnd = (e: PointerEvent) => {
     if (!press || e.pointerId !== press.id) return
-    const p = press
-    const last = dragging ? latest : null
-    try { p.el.releasePointerCapture(p.id) } catch { /* already gone */ }
+    try { press.el.releasePointerCapture(press.id) } catch { /* already gone */ }
     press = null
     dragging = false
-    latest = null
+    drift = null
     cancelAnimationFrame(frame)
     frame = 0
-
-    // Damping means the window is still short of where the finger left it, and
-    // there are no more frames to close the gap. This last move takes it whole:
-    // the gesture is over, so nothing can be fed back into it.
-    if (!last) return
-    void p.origin
-      .then(o => Window.SetPosition(Math.round(o.x + last.dx), Math.round(o.y + last.dy)))
-      .catch(() => {})
   }
 
   const onClick = (e: Event) => {
