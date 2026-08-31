@@ -66,6 +66,13 @@ type Config struct {
 	// strip, ahead of DockSort. Only the *setting* is stored: the history it
 	// works on is per process and never written down — see KobaService.markUsed.
 	DockRecentFirst bool `json:"dockRecentFirst"`
+	// PrefetchIcons fills the icon cache in the background after koba starts,
+	// instead of leaving every icon to be extracted by the listing that first
+	// needs it. On by default — koba is normally started at sign-in and used
+	// much later, so the one listing that pays for the extraction is also the
+	// first one the user ever sees. Read through a pointer for the same reason
+	// AlwaysOnTop is: a config written before this existed must not read as off.
+	PrefetchIcons bool `json:"prefetchIcons"`
 }
 
 // WindowSize is a remembered window geometry in device-independent pixels. A
@@ -112,7 +119,7 @@ func validWindowSize(size WindowSize) WindowSize {
 // The surfaces that list items, each with a sort order of its own. They are the
 // three tabs, lowercased — the frontend names one when it asks for a listing, so
 // the order lives in exactly one place instead of being passed in on every call.
-// Anything else (the category panel, the icon warm-up) sorts by name.
+// Anything else (the category panel) sorts by name.
 const (
 	SurfaceDock  = "dock"
 	SurfaceApps  = "apps"
@@ -380,6 +387,7 @@ func loadConfig() (Config, error) {
 		AppsSort:       SortName,
 		FilesSort:      SortName,
 		FilesDirsFirst: true,
+		PrefetchIcons:  true,
 	}
 
 	path, err := configPath()
@@ -408,6 +416,8 @@ func loadConfig() (Config, error) {
 		// Folders-above-files defaults to on, so it needs the pointer for the
 		// same reason AlwaysOnTop does.
 		FilesDirsFirst *bool `json:"filesDirsFirst"`
+		// On by default too — same pointer, same reason.
+		PrefetchIcons *bool `json:"prefetchIcons"`
 		// Off by default like DockTab, and absent has to be told from false for
 		// the same reason: it is what sends us to the line* spelling.
 		DockRecentFirst *bool `json:"dockRecentFirst"`
@@ -462,6 +472,9 @@ func loadConfig() (Config, error) {
 	}
 	if stored.FilesDirsFirst != nil {
 		cfg.FilesDirsFirst = *stored.FilesDirsFirst
+	}
+	if stored.PrefetchIcons != nil {
+		cfg.PrefetchIcons = *stored.PrefetchIcons
 	}
 	if stored.AlwaysOnTop != nil {
 		cfg.AlwaysOnTop = *stored.AlwaysOnTop

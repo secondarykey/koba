@@ -104,6 +104,11 @@ type KobaService struct {
 	filesSort       string
 	filesDirsFirst  bool // folders above files on Files
 	dockRecentFirst bool // what has been launched leads the Dock strip
+	prefetchIcons   bool // fill the icon cache in the background after starting
+	// prefetchStop calls off the walk in flight; nil when none is running. See
+	// startPrefetch — closing it is how a new root or resolution replaces a walk
+	// whose results it has just invalidated.
+	prefetchStop chan struct{}
 	// The use history behind dockRecentFirst: usedKey -> the value useSeq had
 	// when it was last launched, so a plain "greater is more recent" comparison
 	// orders them. It lives here and nowhere else — see markUsed.
@@ -143,6 +148,7 @@ func NewKobaService(cfg Config) *KobaService {
 		// every run, so the strip opens in its base order and drifts towards
 		// whatever this session turns out to be about.
 		dockRecentFirst: cfg.DockRecentFirst,
+		prefetchIcons:   cfg.PrefetchIcons,
 		used:            make(map[string]int64),
 		icons:           make(map[string]cachedIcon),
 	}
@@ -417,7 +423,7 @@ func (s *KobaService) sortFor(surface string) sortRule {
 	case SurfaceFiles:
 		return sortRule{order: s.filesSort, dirsFirst: s.filesDirsFirst}
 	}
-	// The category panel and warm(): neither is a surface the user sorts.
+	// The category panel: not a surface the user sorts.
 	return sortRule{order: SortName, dirsFirst: true}
 }
 
@@ -641,6 +647,11 @@ func (s *KobaService) SetIconResolution(px int) (int, error) {
 }
 
 func (s *KobaService) notifyIconsChanged() {
+	// The extraction size is part of the cache key, so a resolution change
+	// leaves the whole tree uncached again — start the walk over on it. A mere
+	// size change finds everything already there and costs a pass of map
+	// lookups.
+	s.startPrefetch()
 	if s.onIconsChanged != nil {
 		s.onIconsChanged(s.IconSize())
 	}
@@ -675,6 +686,7 @@ func (s *KobaService) persist() error {
 		FilesDirsFirst: s.filesDirsFirst,
 		// The setting is stored; the history it acts on is not.
 		DockRecentFirst: s.dockRecentFirst,
+		PrefetchIcons:   s.prefetchIcons,
 	}
 	s.mu.Unlock()
 	return saveConfig(cfg)
@@ -736,14 +748,6 @@ func (s *KobaService) rootDir() string {
 	return s.root
 }
 
-// warm pre-caches the icons for both categories so the first render is instant.
-// Unexported so it is not exposed as a frontend binding.
-func (s *KobaService) warm() {
-	for _, category := range []string{categoryApps, categoryFiles} {
-		_, _ = s.List(category)
-	}
-}
-
 // Root returns the working directory (shown in the UI header and in Settings).
 func (s *KobaService) Root() string {
 	return s.rootDir()
@@ -786,6 +790,10 @@ func (s *KobaService) SetRoot(path string) (string, error) {
 	s.icons = make(map[string]cachedIcon)
 	s.used = make(map[string]int64)
 	s.mu.Unlock()
+
+	// The walk in flight is filling the cache for a tree nobody is looking at
+	// any more; this restarts it on the new one.
+	s.startPrefetch()
 
 	if err := s.persist(); err != nil {
 		return abs, err

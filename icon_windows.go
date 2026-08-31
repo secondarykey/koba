@@ -132,7 +132,7 @@ func iconForFile(path string, size int) (string, error) {
 		size = 32
 	}
 
-	// The shell wants COM up on the calling thread; warm() runs us on a
+	// The shell wants COM up on the calling thread; the prefetch walk runs us on a
 	// goroutine that has none.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

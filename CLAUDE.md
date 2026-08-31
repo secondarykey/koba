@@ -289,8 +289,8 @@ headless HTTP server (no native GUI).
 - **Settings.** The tray's **Settings...** opens a *second window* — framed and opaque,
   unlike the launcher — split into five panes, divided by what a setting is *about*
   rather than by what it is stored next to: **Display** is the items — icon size, icon
-  resolution, the per-tab sort orders (with folders-first and Dock's
-  recently-used-first) and what opens one — while **Window** is the frame around them —
+  resolution, whether icons are loaded in the background after starting, the per-tab
+  sort orders (with folders-first and Dock's recently-used-first) and what opens one — while **Window** is the frame around them —
   always-on-top, transparency, the Dock tab and hide-on-blur, and whether Apps and Files
   are sized separately. **Hotkey** (the global show/hide combination), **Directory**
   (the working directory) and **Startup** (see below) are the other three. Display and
@@ -332,6 +332,33 @@ headless HTTP server (no native GUI).
   the icons are re-extracted, not just rescaled. The extraction size is part of the
   icon cache key, so each resolution caches separately and going back to one already
   seen is free.
+- **Background icon loading** (`prefetchIcons`, **on** by default, `*bool` on read like
+  the other defaults-on settings). Extraction is the expensive half of a listing — one
+  shell call per item, and 256px artwork is not small — and the cache only makes the
+  *second* listing free. For a launcher started at sign-in and used hours later, the
+  first listing is the only one that is ever felt, which is what this removes: a
+  background walk over the working directory extracts the icons before anybody asks.
+  It reaches what the old `warm()` never did — the Apps **categories** and the Files
+  sub-directories, not just the two top-level ones — which is where the wait actually
+  was, since the grid shows a *category's* shortcuts.
+  **Nothing waits for it**, and that is the constraint it is built around rather than a
+  nicety: `startPrefetch` spawns a goroutine and returns, so `main` reaches
+  `application.New` at the same moment it did before; the walk then sleeps
+  `prefetchStartDelay` before touching anything, because sign-in is the busiest moment a
+  desktop has and koba is the process with the least reason to compete for it. Between
+  extractions it pauses (`prefetchPause`) so it stays a trickle, and an item already
+  cached is not paced at all — a second pass over a warm cache is one map lookup per
+  item (`iconCached`). A listing arriving mid-walk is never blocked: it extracts what it
+  needs itself and the walk finds it cached. The walk is **breadth-first** and bounded
+  by `prefetchMaxItems` *and* `prefetchMaxBytes` — `Files/` can be pointed at any tree
+  and the cache is held in memory, so what the bounds cost is the deepest corners, which
+  are both the least likely to be opened and still extracted on demand if they are.
+  Neither bound applies to the cache as a whole; browsing caches what it lists, as ever.
+  A **new root or a new icon resolution restarts it** (`prefetchStop`, closed by the next
+  `startPrefetch`): both invalidate what the walk in flight is filling in — the root
+  because those paths are gone from the UI, the resolution because it is part of the
+  cache key. Turning the setting off just stops it, leaving koba extracting on demand
+  exactly as it did before this existed.
 - **Icon cache invalidation.** An entry is kept with a **stamp** of the file it was
   taken from (modification time + size), so replacing a file — or retargeting a
   shortcut, which rewrites the `.lnk` — is noticed and re-extracted. It does *not*
@@ -453,8 +480,9 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
 ### Backend (Go, flat `package main`)
 - `main.go` — entry point. Reads the working dir from the config file (see
   `config.go`), constructs the
-  `KobaService`, ensures the `Apps/`/`Files/` dirs exist, warms the icon cache in a
-  goroutine, then registers the service via `application.New(...)`. Creates **two
+  `KobaService`, ensures the `Apps/`/`Files/` dirs exist, starts the background
+  icon prefetch (`startPrefetch`, which returns at once — see `prefetch.go`), then
+  registers the service via `application.New(...)`. Creates **two
   windows**: the launcher and the settings window (`?window=settings`), both `Hidden`
   and both hidden-on-close, so each is created once and re-shown. Runs as a **tray
   app**: a system tray (icon embedded from
@@ -508,6 +536,7 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   `SeparateSizes`, `SetSeparateSizes`, `Activation`, `SetActivation`, `WindowSize`,
   `SetWindowSize`, `SortOrder`, `SetSortOrder`, `FilesDirsFirst`, `SetFilesDirsFirst`,
   `DockRecentFirst`, `SetDockRecentFirst`,
+  `PrefetchIcons`, `SetPrefetchIcons` (in `prefetch.go`),
   `Hotkey`, `DefaultHotkey`, `SetHotkey`, plus the Explorer/launch operations `Rename`, `Move`, `Copy`, `CreateFolder`,
   `Delete`, `CopyToClipboard`, `CopyText`, `Properties`, `RunWith`, `AddShortcut`.
   Two more — `Startup` and `SetStartOnLogin` — are methods of the same service but live
@@ -522,7 +551,7 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   on collisions, though: it takes a free name from `uniquePath` instead of failing,
   since copying into the folder an item already lives in is how a file gets
   duplicated. Everything else
-  (icon cache, `warm`, `forget`, `rootDir`, `moveOne`, `copyOne`, `copyTree`, `validatePath`,
+  (icon cache, `prefetch`, `forget`, `rootDir`, `moveOne`, `copyOne`, `copyTree`, `validatePath`,
   `registerDropped`, `dropDestination`,
   `migrateLegacyApps`, `displayName`, the
   `validName`/`uniquePath`/`pathsEqual`/`isSubPath` helpers) is unexported so it is
@@ -562,6 +591,10 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   what the machine will really do rather than what koba last asked for.
   `SetStartOnLogin` returns the resulting state — including on failure, where it reports
   the registration that survived — so the pane never has to assume a write took.
+- `prefetch.go` — the background icon walk and the setting behind it
+  (`PrefetchIcons` / `SetPrefetchIcons`). It is its own file rather than another
+  hundred lines of `kobaservice.go` because it is the one thing in the service that
+  runs on nobody's behalf: everything else answers a call from the frontend.
 - Platform helpers are build-tagged: `startup_windows.go` (the HKCU `Run` value and the
   `StartupApproved` flag beside it, via `golang.org/x/sys/windows/registry`),
   `fileops_windows.go` (Recycle-Bin delete via
@@ -582,7 +615,7 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   always returns a 256×256 canvas, so artwork that is actually smaller sits in the
   top-left corner — `trimIcon` crops back to a standard size anchored there before
   `scaleRGBA` (a box filter, downscale only) resizes. `iconForFile` locks the OS thread
-  and initialises COM, since `warm` calls it off the main goroutine.
+  and initialises COM, since the prefetch walk calls it off the main goroutine.
   Launching/opening uses `ShellExecuteW` with the `open` verb
   (resolves `.lnk` targets and default file handlers). `shell_other.go`
   (`//go:build !windows`) keeps the project compiling elsewhere — it holds the

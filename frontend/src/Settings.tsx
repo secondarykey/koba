@@ -150,6 +150,8 @@ export default function Settings() {
   const [resolution, setResolution] = useState(0)
   const [savedResolution, setSavedResolution] = useState(0)
   const [resolutions, setResolutions] = useState<number[]>([])
+  const [prefetch, setPrefetch] = useState(true)
+  const [savedPrefetch, setSavedPrefetch] = useState(true)
   const [onTop, setOnTop] = useState(true)
   const [savedOnTop, setSavedOnTop] = useState(true)
   const [transparent, setTransparent] = useState(true)
@@ -203,6 +205,7 @@ export default function Settings() {
     KobaService.IconSize().then((s) => { setIconSize(s); setSavedIconSize(s) })
     KobaService.IconResolution().then((r) => { setResolution(r); setSavedResolution(r) })
     KobaService.IconResolutions().then((r) => setResolutions(r ?? []))
+    KobaService.PrefetchIcons().then((v) => { setPrefetch(v); setSavedPrefetch(v) })
     KobaService.AlwaysOnTop().then((v) => { setOnTop(v); setSavedOnTop(v) })
     KobaService.Transparent().then((v) => { setTransparent(v); setSavedTransparent(v) })
     KobaService.Hotkey().then((h) => { setHotkey(h); setSavedHotkey(h) })
@@ -313,6 +316,10 @@ export default function Settings() {
         setResolution(applied)
         setSavedResolution(applied)
       }
+      if (prefetch !== savedPrefetch) {
+        await KobaService.SetPrefetchIcons(prefetch)
+        setSavedPrefetch(prefetch)
+      }
       if (onTop !== savedOnTop) {
         await KobaService.SetAlwaysOnTop(onTop)
         setSavedOnTop(onTop)
@@ -349,13 +356,14 @@ export default function Settings() {
       activation, savedActivation,
       sort, savedSort, dirsFirst, savedDirsFirst, recentFirst, savedRecentFirst,
       iconSize, savedIconSize,
-      resolution, savedResolution,
+      resolution, savedResolution, prefetch, savedPrefetch,
       onTop, savedOnTop, transparent, savedTransparent, hotkey, hotkeyDirty,
       startup, startupDirty, applyStartup])
 
   const displayDirty =
     iconSize !== savedIconSize ||
     resolution !== savedResolution ||
+    prefetch !== savedPrefetch ||
     SURFACES.some((s) => sort[s.value] !== savedSort[s.value]) ||
     dirsFirst !== savedDirsFirst ||
     recentFirst !== savedRecentFirst ||
@@ -443,6 +451,24 @@ export default function Settings() {
               <p className="setting-note">
                 If you keep a lot of items and startup feels slow, a smaller resolution may
                 speed it up.
+              </p>
+            </section>
+
+            <section className="setting">
+              <label>Icon loading</label>
+              <Toggle
+                id="setting-prefetch"
+                checked={prefetch}
+                onChange={(v) => { setPrefetch(v); touch() }}
+              >
+                Load icons in the background after starting
+              </Toggle>
+              <p className="setting-help">
+                Reads the icons for everything under the working directory a few seconds
+                after koba starts, a trickle at a time, so the first tab you open is
+                already drawn. Nothing waits for it — koba starts and opens exactly as
+                fast either way, and turning it off only means each icon is read when the
+                item is first listed.
               </p>
             </section>
 

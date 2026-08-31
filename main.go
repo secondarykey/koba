@@ -73,8 +73,11 @@ func main() {
 	if err := koba.ensureDirs(); err != nil {
 		log.Fatal(err)
 	}
-	// Pre-cache file icons in the background so the first render is instant.
-	go koba.warm()
+	// Fill the icon cache in the background — a trickle that starts after a
+	// delay and never blocks anything, so the first listing is instant without
+	// startup paying for it. Off in Settings if it is not wanted; see
+	// prefetch.go.
+	koba.startPrefetch()
 
 	// Bound to showWindow once the window exists. The single-instance callback
 	// cannot fire before then — it takes a second process to trigger it — but
