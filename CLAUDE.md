@@ -223,7 +223,17 @@ headless HTTP server (no native GUI).
 - **Drag & drop registration.** Dropping files onto the window registers them: `.lnk` →
   `Apps/`, others → `Files/` (or the currently-open Files sub-dir). Duplicates error.
   Dropping files **onto a specific App item** instead runs that app with the
-  dropped files as arguments (then hides), via a per-item `data-koba-app` drop target.
+  dropped files as arguments, via a per-item `data-koba-app` drop target. This is
+  the **one launch that does not hide the window**: dropping files onto a tool
+  comes in runs — the next file is already sitting in Explorer — and a launcher
+  that vanished after each one would have to be summoned back between them. The
+  usual argument for hiding does not apply either, since the drag came from
+  another window and koba was never in the user's way. What hiding *did* carry
+  was the confirmation, so the item's launch flash plays on its own here: Go
+  sends the app's **path** back in `koba:dropresult` (`ranApp`) and the frontend
+  plays the effect without the accompanying hide. `launching` therefore holds
+  `{path, hides}` rather than a path — only a launch that `hides` lets the whole
+  panel recede, since a panel that shrank and sprang back would read as a glitch.
 - **Files multi-select.** The Files grid selects several items: click replaces the
   selection, `Ctrl`+click toggles one, `Shift`+click and `Shift`+arrows take a range
   from the anchor, `Ctrl+A` takes everything, `Escape` clears. Cut / Copy / Delete then

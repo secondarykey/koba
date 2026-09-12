@@ -3,7 +3,6 @@ package main
 import (
 	"embed"
 	"log"
-	"path/filepath"
 	"sync/atomic"
 	"time"
 
@@ -349,13 +348,19 @@ func main() {
 		files := ctx.DroppedFiles()
 
 		// Dropped onto a specific app: run it with the files as arguments
-		// (rather than registering them), then hide like any app launch.
+		// (rather than registering them). Unlike every other launch the window
+		// is **not** hidden afterwards: dropping a file onto a tool is a
+		// gesture that comes in runs — the next file is already waiting in
+		// Explorer — and a launcher that vanished after each one would have to
+		// be summoned back between them, which is the whole friction this
+		// avoids. Hiding is also unnecessary here in the way it is elsewhere:
+		// the drop came from another window, so koba was never in the way of
+		// what the user was doing. The path goes back so the frontend can play
+		// the launch effect, which is now the only sign that anything ran.
 		if appPath != "" {
-			result := map[string]any{"ranApp": filepath.Base(appPath)}
+			result := map[string]any{"ranApp": appPath}
 			if err := koba.RunWith(appPath, files); err != nil {
 				result["errors"] = []string{err.Error()}
-			} else {
-				win.Hide()
 			}
 			app.Event.Emit("koba:dropresult", result)
 			return

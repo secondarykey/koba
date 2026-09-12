@@ -3,13 +3,24 @@ import { Window, Events } from '@wailsio/runtime'
 import { KobaService } from '../bindings/koba'
 import type { Entry } from '../bindings/koba'
 
+// ranApp is the full path of the app a drop ran, so the item can be flashed.
 type DropResult = { added?: string[]; errors?: string[]; ranApp?: string }
+
+// A launch playing its effect. `hides` is what separates the two kinds: a
+// launch from the grid takes the window with it, so the whole panel recedes as
+// well; one from a drop onto an app leaves the window up, and only the item
+// itself may move — a panel that shrank and sprang back would read as a glitch.
+type Launch = { path: string; hides: boolean }
 
 // The keys that drive the grid. Named as a set because two things key off it:
 // the movement itself, and the auto-opened category panel putting itself away —
 // and the second has to hold on the Dock, where the movement is handled
 // somewhere else entirely.
 const GRID_NAV_KEYS = ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'Home', 'End']
+
+// How long the launch animation plays before the window hides. Long enough to
+// read as "it fired", short enough not to feel like lag.
+const LAUNCH_MS = 380
 
 // Number of items in the grid's first row = its current column count. Used so
 // Up/Down move by a whole row regardless of the responsive column count.
@@ -145,7 +156,7 @@ function App() {
   const [clip, setClip] = useState<Clip | null>(null)          // Ctrl+X / Ctrl+C, pending paste
   const [dropFolder, setDropFolder] = useState<string>('')     // folder highlighted as drop target
   const [toast, setToast] = useState<string>('')               // transient status (e.g. "Copied")
-  const [launching, setLaunching] = useState<string>('')       // path of the item playing the launch effect
+  const [launching, setLaunching] = useState<Launch | null>(null) // item playing the launch effect
   // Window show/hide transition. Starts 'hidden' because the window itself
   // opens hidden — see the show/hide effect below.
   const [winAnim, setWinAnim] = useState<'' | 'in' | 'out' | 'hidden'>('hidden')
@@ -232,6 +243,18 @@ function App() {
     const off = Events.On('koba:dropresult', (ev: { data?: DropResult } & DropResult) => {
       const res: DropResult = ev.data ?? ev
       setDropError((res.errors ?? []).join('\n'))
+      // A drop onto an app ran it and left the window up, so the item's own
+      // flash is the only confirmation there is — elsewhere the window
+      // disappearing carries that. It plays here rather than through
+      // launchAndHide because the launch itself is already over: Go ran it
+      // before emitting, and there is nothing to hide afterwards.
+      if (res.ranApp && !(res.errors ?? []).length) {
+        const path = res.ranApp
+        setLaunching({ path, hides: false })
+        window.setTimeout(() => {
+          setLaunching((l) => (l?.path === path && !l.hides ? null : l))
+        }, LAUNCH_MS)
+      }
       reload()
     })
     return () => { off() }
@@ -333,16 +356,12 @@ function App() {
     setTab((t) => (dockTab ? 'Dock' : t === 'Dock' ? 'Apps' : t))
   }, [dockTab])
 
-  // How long the launch animation plays before the window hides. Long enough to
-  // read as "it fired", short enough not to feel like lag.
-  const LAUNCH_MS = 380
-
   // launchAndHide plays the launch effect on an item, then hides to the tray.
   // run performs the actual launch; the effect starts immediately so the
   // feedback is instant even if the shell takes a moment.
   const launchAndHide = (path: string, run: () => Promise<void>) => {
     if (launching) return // one launch at a time
-    setLaunching(path)
+    setLaunching({ path, hides: true })
     const started = Date.now()
     run()
       .then(() => {
@@ -350,11 +369,11 @@ function App() {
         const rest = Math.max(0, LAUNCH_MS - (Date.now() - started))
         window.setTimeout(() => {
           Window.Hide()
-          setLaunching('')
+          setLaunching(null)
           setWinAnim('hidden') // stay transparent until shown again
         }, rest)
       })
-      .catch((err) => { setLaunching(''); setError(String(err)) })
+      .catch((err) => { setLaunching(null); setError(String(err)) })
   }
 
   // Double-click / Enter: navigate into a Files sub-directory, otherwise open
@@ -1306,7 +1325,7 @@ function App() {
             return (
               <li key={`${slot}:${entry.path}`}>
                 <button
-                  className={`item ${isActive ? 'is-active' : ''} ${selected.has(entry.path) ? 'is-selected' : ''} ${dropFolder === entry.path ? 'is-drop' : ''} ${launching === entry.path ? 'is-launching' : ''} ${clip?.mode === 'cut' && clip.paths.includes(entry.path) ? 'is-cut' : ''}`}
+                  className={`item ${isActive ? 'is-active' : ''} ${selected.has(entry.path) ? 'is-selected' : ''} ${dropFolder === entry.path ? 'is-drop' : ''} ${launching?.path === entry.path ? 'is-launching' : ''} ${clip?.mode === 'cut' && clip.paths.includes(entry.path) ? 'is-cut' : ''}`}
                   tabIndex={-1}
                   aria-selected={selected.has(entry.path) || isActive}
                   // Ctrl-click toggles one item, Shift-click takes a range from
@@ -1463,7 +1482,7 @@ function App() {
 
   return (
     <div
-      className={`app ${launching ? 'is-launching' : ''} ${winAnim ? 'win-' + winAnim : ''}`}
+      className={`app ${launching?.hides ? 'is-launching' : ''} ${winAnim ? 'win-' + winAnim : ''}`}
       data-file-drop-target
       data-koba-tab={tab}
       data-koba-files-dir={filesPath}
