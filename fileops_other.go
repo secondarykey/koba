@@ -20,7 +20,7 @@ func setClipboardFiles([]string) error {
 	return nil
 }
 
-// setClipboardText is implemented via Win32 on Windows; no-op fallback elsewhere.
+// setClipboardText is implemented via PowerShell on Windows; no-op fallback elsewhere.
 func setClipboardText(string) error {
 	return nil
 }

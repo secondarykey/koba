@@ -299,7 +299,7 @@ func (s *KobaService) SetActivation(mode string) (string, error) {
 
 // SortOrder returns the order a surface lists its items in — SortName or
 // SortModified. An unknown surface sorts by name, which is what the category
-// panel and the icon warm-up get.
+// panel gets.
 //
 // The three surfaces are kept apart rather than sharing one order the way the
 // window sizes do: they are looked at for different reasons, and "what did I
@@ -984,8 +984,8 @@ func copyFile(src, dst string) error {
 	return nil
 }
 
-// Open launches/opens the item at path with the OS default handler. For a
-// Program this runs the shortcut's target; for a File it opens it just like
+// Open launches/opens the item at path with the OS default handler. For an
+// App this runs the shortcut's target; for a File it opens it just like
 // double-clicking in Explorer. The path is confined to the working directory.
 func (s *KobaService) Open(path string) error {
 	if err := s.validatePath(path); err != nil {
@@ -1241,7 +1241,7 @@ func (s *KobaService) CopyText(text string) error {
 	return setClipboardText(text)
 }
 
-// RunWith launches the program at programPath (a Program shortcut) passing
+// RunWith launches the program at programPath (an App shortcut) passing
 // argPaths as command-line arguments — used to run a program against files
 // dropped onto it. programPath is confined to the working directory; the
 // arguments are external files and are not.
@@ -1322,8 +1322,6 @@ func (s *KobaService) validatePath(path string) error {
 	return nil
 }
 
-// icon returns the cached icon for path at the current icon size, extracting
-// and caching it on first use.
 // icon returns the item's artwork, extracting it only when the cache has
 // nothing for the file *as it is now*. The entry carries the modification time
 // and size it was taken from, so replacing a file — or retargeting a shortcut,
