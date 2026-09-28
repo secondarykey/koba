@@ -1,10 +1,11 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance to coding agents working with code in this repository.
 
 ## Overview
 
-`koba` is a [Wails v3](https://v3.wails.io/) (alpha) desktop **launcher** (Windows-first):
+`koba` is a [Wails v3](https://v3.wails.io/) (pre-release — `go.mod` pins the exact
+version) desktop **launcher** (Windows-first):
 a Go backend that hosts a webview rendering a React + TypeScript frontend (built with
 Vite). It lists items under a working directory (`%USERPROFILE%\koba` by default,
 changeable in Settings) split
@@ -659,7 +660,8 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   It opens at 560×620, which fits the longest pane without scrolling — a comfortable
   default rather than a requirement now that the pane scrolls.
 - `frontend/src/App.tsx` — the UI: an icon grid over a **bottom** `Apps`/`Files` tab
-  bar (built as `navBar` and rendered last, after the content) that also carries the
+  bar (plus `Dock` when that setting is on; the bar itself is dropped on the Dock tab)
+  (built as `navBar` and rendered last, after the content) that also carries the
   Files breadcrumbs and the window controls, plus the collapsible Apps category
   panel, keyboard grid navigation, and drop-error banner. Calls Go via `KobaService.ListDir(...)` /
   `KobaService.CategoryRoot(...)` / `KobaService.Open(...)` (all return Promises) and
@@ -704,8 +706,9 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
   (`.gitignore`). Regenerated from the Go services by `wails3 generate bindings`, which
   every build already runs — so a fresh clone has no `bindings/` until the first build,
   and `tsc` on its own will fail there until one has happened.
-- `data-wml-*` attributes (e.g. `data-wml-openURL`) are Wails Markup Language handlers;
-  `WML.Reload()` must be called after render to bind them.
+- Wails Markup Language (`data-wml-*` attributes, `WML.Reload()`) is **not used**; the
+  frontend imports `@wailsio/runtime` directly (`Window`, `Events`), and `main.tsx`
+  imports it once for its side effect, which is what makes frameless dragging work.
 - Vite dev server runs on port **9245** (`WAILS_VITE_PORT`), host `127.0.0.1`, strictPort.
 
 ### Bindings flow (important)
