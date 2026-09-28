@@ -3,7 +3,8 @@
 Editing `build/config.yml`, regenerating build assets, and which name Windows shows where.
 
 - `build/config.yml` — project metadata (company/product/version, dev-mode watch config,
-  file associations). After editing `info`, run `wails3 task common:update:build-assets`
+  file associations). `info.version` is a copy written by `_cmd/version.go` from
+  `_cmd/version` — change the version there, not here. After editing `info`, run `wails3 task common:update:build-assets`
   (this **overwrites** generated assets), then rebuild — the metadata is baked into the
   exe at build time by `generate syso`. Run it through the task, never `wails3 update
   build-assets` bare: `-name`/`-binaryname` have no key in `config.yml` and a missing

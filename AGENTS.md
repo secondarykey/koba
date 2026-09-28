@@ -99,14 +99,22 @@ Frontend-only (run inside `frontend/`):
 There is **no test suite** in this repo currently and no linter beyond `tsc` type-checking
 (triggered by `npm run build`). `*_test.go` files are excluded from dev-mode watching.
 
+### Version
+**`_cmd/version`** (one line, `x.y.z`) is the single source of the app version.
+`_cmd/version.go` copies it into `build/config.yml` (`info.version`) and
+`frontend/package.json`; the platform files follow from `config.yml` via
+`common:update:build-assets`, and `package-lock.json` via npm. Never edit the copies.
+Run from the repo root:
+- `go run _cmd/version.go -bump` — choose patch/minor/major (Enter = patch)
+- `go run _cmd/version.go 1.2.3` — set a version; no argument re-syncs; `-print` prints it
+
 ### Local deploy (`wails3 task local:deploy`)
 There is no CI build; a personal, **untracked** `Taskfile.local.yml` (in `.gitignore`,
 included from `Taskfile.yml` with `optional: true`) provides `local:deploy`, which
-stops a running koba, runs `common:update:build-assets`, builds, commits **only** the
-regenerated build-asset files (listed in `BUILD_INFO_FILES`) when they changed, tags
-HEAD `v<version>` if that tag does not exist yet (never moved, never pushed), and copies
-`bin/*` to `DEPLOY_DEST`. The version's single source is `info.version` in
-`build/config.yml`; bump it there before deploying. Override the destination with
+stops a running koba, syncs the version (`go run _cmd/version.go`), runs
+`common:update:build-assets`, builds, commits **only** the build-info files (listed in
+`BUILD_INFO_FILES`) when they changed, tags HEAD `v<version>` if that tag does not exist
+yet (never moved, never pushed), and copies `bin/*` to `DEPLOY_DEST`. Override the destination with
 `wails3 task local:deploy DEPLOY_DEST="D:/somewhere"`; `local:build-info` only
 propagates the build info. To set it up on another machine, copy the template in
 [`_docs/local-deploy.md`](_docs/local-deploy.md). Never call `local:*` tasks from

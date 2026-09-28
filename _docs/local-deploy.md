@@ -9,6 +9,7 @@ Notes:
 - Build info is committed after it is regenerated; otherwise the next git operation would throw the regenerated assets away and the repo would be older than the deployed exe.
 - The tag is lightweight, skipped if it already exists, and never pushed. Uncommitted changes end up in the exe but not in the tagged commit, so commit before a deploy you want to keep.
 - `build/` is not committed wholesale: files like `build/Taskfile.yml` are edited by hand.
+- The version comes from `_cmd/version` (see AGENTS.md "Version"), read in the shell as `$(< _cmd/version)`; bump it before deploying.
 - From inside the included file, `:common:...` (leading colon) refers to the root Taskfile's namespace.
 
 ```yaml
@@ -20,12 +21,13 @@ version: '3'
 
 vars:
   DEPLOY_DEST: '{{.DEPLOY_DEST | default "D:/Program Files/koba"}}'
-  # The single source of the version is info.version in build/config.yml.
-  VERSION:
-    sh: powershell -NoProfile -Command "(Select-String -Path build/config.yml -Pattern '^\s+version:\s*\W([\d.]+)' -List).Matches[0].Groups[1].Value"
-  # Tracked files that update build-assets rewrites. Listed explicitly so the
-  # commit never picks up hand-edited files under build/ or unrelated work.
+  # Tracked files that the version sync, update build-assets and the build's
+  # npm install rewrite. Listed explicitly so the commit never picks up
+  # hand-edited files under build/ or unrelated work.
   BUILD_INFO_FILES: >-
+    _cmd/version
+    frontend/package.json
+    frontend/package-lock.json
     build/config.yml
     build/darwin/Info.plist
     build/darwin/Info.dev.plist
@@ -53,8 +55,11 @@ tasks:
       - powershell -NoProfile -Command "Copy-Item -Path bin/* -Destination '{{.DEPLOY_DEST}}' -Recurse -Force"
 
   build-info:
-    desc: Propagate build/config.yml (version, names) into the build assets.
+    desc: Propagate _cmd/version and build/config.yml into the build assets.
     cmds:
+      # _cmd/version is the single source; this copies it into config.yml and
+      # package.json before the assets are generated from config.yml.
+      - go run _cmd/version.go
       # Leading colon: resolved from the root Taskfile, not the local namespace.
       - task: :common:update:build-assets
 
@@ -65,7 +70,7 @@ tasks:
         if git diff --quiet HEAD -- {{.BUILD_INFO_FILES}}; then
           echo "build info: no changes"
         else
-          git commit -m "chore: record the build info for Koba {{.VERSION}}" -m "Glory to mankind." -- {{.BUILD_INFO_FILES}}
+          git commit -m "chore: record the build info for Koba $(< _cmd/version)" -m "Glory to mankind." -- {{.BUILD_INFO_FILES}}
         fi
 
   # Never moves an existing tag, never pushes.
@@ -73,7 +78,7 @@ tasks:
     internal: true
     cmds:
       - |
-        tag="v{{.VERSION}}"
+        tag="v$(< _cmd/version)"
         if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
           echo "tag $tag already exists at $(git rev-parse --short "$tag^{commit}")"
         else
