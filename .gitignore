@@ -13,3 +13,4 @@ build/docker
 .*
 !.gitignore
 !.github
+Taskfile.local.yml

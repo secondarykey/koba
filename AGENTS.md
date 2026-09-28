@@ -99,6 +99,19 @@ Frontend-only (run inside `frontend/`):
 There is **no test suite** in this repo currently and no linter beyond `tsc` type-checking
 (triggered by `npm run build`). `*_test.go` files are excluded from dev-mode watching.
 
+### Local deploy (`wails3 task local:deploy`)
+There is no CI build; a personal, **untracked** `Taskfile.local.yml` (in `.gitignore`,
+included from `Taskfile.yml` with `optional: true`) provides `local:deploy`, which
+stops a running koba, runs `common:update:build-assets`, builds, commits **only** the
+regenerated build-asset files (listed in `BUILD_INFO_FILES`) when they changed, tags
+HEAD `v<version>` if that tag does not exist yet (never moved, never pushed), and copies
+`bin/*` to `DEPLOY_DEST`. The version's single source is `info.version` in
+`build/config.yml`; bump it there before deploying. Override the destination with
+`wails3 task local:deploy DEPLOY_DEST="D:/somewhere"`; `local:build-info` only
+propagates the build info. To set it up on another machine, recreate the file from the
+`wails3` skill's `references/local-deploy.md` template, adapted as above (no `version`
+file, no `_cmd/version.go`). Never call `local:*` tasks from tracked Taskfiles.
+
 ⚠️ If the launcher shows itself on start during `wails3 dev` (typically right after a
 merge), an orphaned koba survived a restart: `taskkill /IM koba.exe /F`, then restart
 `wails3 dev`. See [`_docs/windows-integration.md`](_docs/windows-integration.md).

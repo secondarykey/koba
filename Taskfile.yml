@@ -15,6 +15,11 @@ includes:
   windows: ./build/windows/Taskfile.yml
   darwin: ./build/darwin/Taskfile.yml
   linux: ./build/linux/Taskfile.yml
+  # Personal, untracked (see AGENTS.md "Local deploy"). optional: without it,
+  # every task would fail on machines that do not have the file.
+  local:
+    taskfile: Taskfile.local.yml
+    optional: true
 
 tasks:
   build:
