@@ -1,10 +1,10 @@
 {
 	"fixed": {
-		"file_version": "0.1.0"
+		"file_version": "0.1.2"
 	},
 	"info": {
 		"0000": {
-			"ProductVersion": "0.1.0",
+			"ProductVersion": "0.1.2",
 			"CompanyName": "secondarykey",
 			"FileDescription": "Koba - Launcher",
 			"LegalCopyright": "(c) 2026, secondarykey",

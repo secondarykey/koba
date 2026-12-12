@@ -132,6 +132,12 @@ func main() {
 			Backdrop:                application.MacBackdropTransparent,
 			TitleBar:                application.MacTitleBarHiddenInset,
 		},
+		// The launcher lives in the tray, so it stays off the taskbar and out of
+		// Alt+Tab (WS_EX_TOOLWINDOW). Safe only because it is never minimised:
+		// a minimised tool window has no taskbar button to come back from.
+		Windows: application.WindowsWindow{
+			HiddenOnTaskbar: true,
+		},
 		// Transparent window: the frontend paints its own translucent backdrop
 		// so the desktop shows through. The background colour is fully clear.
 		BackgroundType:   application.BackgroundTypeTransparent,
