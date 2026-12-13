@@ -4,6 +4,7 @@
 
 Notes:
 
+- **`local:install`** only builds (`wails3 build LOCAL=true`) and copies — no version bump, no build-info sync, no commit, no tag. Use it to try a change in the installed place, or to re-copy after a deploy whose copy failed (re-running `deploy` on the same commit would raise the patch again). Both end in `copy-bin`, which stops koba only once the build has succeeded.
 - Stopping koba uses `ignore_error: true`: when koba is not running, `Get-Process` makes `powershell` exit 1, and without it the whole deploy would fail.
 - The commit is path-limited (`git commit -- <files>`), so staged or unstaged work elsewhere is never swept in. It runs after the build, so a failed build commits nothing.
 - Build info is committed after it is regenerated; otherwise the next git operation would throw the regenerated assets away and the repo would be older than the deployed exe.
@@ -46,17 +47,36 @@ tasks:
     desc: Build koba and deploy it to DEPLOY_DEST (bumps a deployed version, commits build info, tags v+version).
     cmds:
       # First, so a version that cannot be raised stops the deploy before
-      # anything else happens (koba stopped, assets regenerated).
+      # anything else happens (assets regenerated, files committed).
       - task: bump-version
-      # A running exe cannot be overwritten. Not running is normal, and
-      # Get-Process then makes powershell exit 1, hence ignore_error.
-      - cmd: powershell -NoProfile -Command "Get-Process {{.APP_NAME}} -ErrorAction SilentlyContinue | Stop-Process -Force"
-        ignore_error: true
       - task: build-info
       # LOCAL=true shows the version as <next>+Local (build/windows/Taskfile.yml).
       - wails3 build LOCAL=true
       - task: commit-build-info
       - task: tag-version
+      - task: copy-bin
+
+  install:
+    desc: Build koba and copy it to DEPLOY_DEST (no version bump, no commit, no tag).
+    cmds:
+      # Builds whatever version build/config.yml holds now. If the build's npm
+      # install changes package-lock.json, that change is left in the tree.
+      - wails3 build LOCAL=true
+      - task: copy-bin
+
+  # The last step of deploy and install: stop a running koba and copy bin/*
+  # into DEPLOY_DEST. Stopping waits until the build has succeeded, so a
+  # failed build leaves the running koba alone.
+  copy-bin:
+    internal: true
+    preconditions:
+      - sh: test -n "$(ls bin 2>/dev/null)"
+        msg: "bin/ is empty: wails3 build produced nothing"
+    cmds:
+      # A running exe cannot be overwritten. Not running is normal, and
+      # Get-Process then makes powershell exit 1, hence ignore_error.
+      - cmd: powershell -NoProfile -Command "Get-Process {{.APP_NAME}} -ErrorAction SilentlyContinue | Stop-Process -Force"
+        ignore_error: true
       - powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path '{{.DEPLOY_DEST}}' | Out-Null"
       - powershell -NoProfile -Command "Copy-Item -Path bin/* -Destination '{{.DEPLOY_DEST}}' -Recurse -Force"
 

@@ -129,8 +129,8 @@ stops a running koba, syncs the version (`go run _cmd/version.go`), runs
 `common:update:build-assets`, builds, commits **only** the build-info files (listed in
 `BUILD_INFO_FILES`) when they changed, tags HEAD `v<version>` if that tag does not exist
 yet (never moved, never pushed), and copies `bin/*` to `DEPLOY_DEST`. Override the destination with
-`wails3 task local:deploy DEPLOY_DEST="D:/somewhere"`; `local:build-info` only
-propagates the build info. To set it up on another machine, copy the template in
+`wails3 task local:deploy DEPLOY_DEST="D:/somewhere"`; `local:install` only builds and
+copies (no bump, commit or tag); `local:build-info` only propagates the build info. To set it up on another machine, copy the template in
 [`_docs/local-deploy.md`](_docs/local-deploy.md). Never call `local:*` tasks from
 tracked Taskfiles.
 
