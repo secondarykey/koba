@@ -4,6 +4,7 @@
 //	go run _cmd/version.go          re-sync the copies to _cmd/version
 //	go run _cmd/version.go 1.2.3    set the version everywhere
 //	go run _cmd/version.go -bump    pick patch/minor/major interactively (Enter = patch)
+//	go run _cmd/version.go -auto    raise the patch if v<version> is already tagged, else re-sync
 //	go run _cmd/version.go -print   print the version and change nothing
 //
 // It only writes build/config.yml and frontend/package.json. The platform files
@@ -20,6 +21,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -86,6 +88,7 @@ func (v *ver) isError() bool {
 
 func main() {
 	bump := flag.Bool("bump", false, "choose the next version interactively")
+	auto := flag.Bool("auto", false, "raise the patch if the current version is already tagged (local:deploy)")
 	printVer := flag.Bool("print", false, "print the current version and change nothing")
 	flag.Parse()
 
@@ -100,29 +103,40 @@ func main() {
 		return
 	}
 
-	if err := run(flag.Args(), *bump); err != nil {
+	if err := run(flag.Args(), *bump, *auto); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
 	}
 	fmt.Println("Success")
 }
 
-func run(args []string, bump bool) error {
+func run(args []string, bump, auto bool) error {
 	now, err := parseVersion()
 	if err != nil {
 		return err
 	}
 
-	// No argument and no flag: bring the copies back in line with the source.
-	if len(args) == 0 && !bump {
+	var next *ver
+	switch {
+	case auto:
+		// A tag for the current version means it was deployed and nobody
+		// raised the version since: take the next patch. Untagged, the
+		// version is new (raised by hand, say to a minor) and stays.
+		next, err = autoVersion(now)
+		if err != nil {
+			return err
+		}
+		if next == nil {
+			fmt.Println("Version:", now)
+			return write(now)
+		}
+	case len(args) == 0 && !bump:
+		// No argument and no flag: bring the copies back in line with the source.
 		fmt.Println("Version:", now)
 		return write(now)
-	}
-
-	var next *ver
-	if bump {
+	case bump:
 		next = inquiryVersion(now)
-	} else {
+	default:
 		next = parseVer(args[0])
 	}
 	if next.isError() {
@@ -140,6 +154,37 @@ func run(args []string, bump bool) error {
 	}
 	fmt.Println("Write:", versionFile)
 	return nil
+}
+
+// autoVersion is the patch after now when v<now> is tagged, and nil (keep
+// now) when it is not. It stops when the next patch is tagged too: version and
+// the tags disagree, and going on would leave that tag on an older commit and
+// the new build untagged, so the version has to be fixed by hand.
+func autoVersion(now *ver) (*ver, error) {
+	exists, err := tagExists(now)
+	if err != nil || !exists {
+		return nil, err
+	}
+	next := now.addPatch()
+	fmt.Printf("Tag v%s exists: bump to %s\n", now, next)
+
+	exists, err = tagExists(next)
+	if err != nil {
+		return nil, err
+	}
+	if exists {
+		return nil, fmt.Errorf("tag v%s already exists: fix %s by hand", next, versionFile)
+	}
+	return next, nil
+}
+
+func tagExists(v *ver) (bool, error) {
+	tag := "v" + v.String()
+	out, err := exec.Command("git", "tag", "--list", tag).Output()
+	if err != nil {
+		return false, fmt.Errorf("git tag --list %s: %w", tag, err)
+	}
+	return strings.TrimSpace(string(out)) == tag, nil
 }
 
 func inquiryVersion(now *ver) *ver {

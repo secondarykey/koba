@@ -107,6 +107,7 @@ There is **no test suite** in this repo currently and no linter beyond `tsc` typ
 Run from the repo root:
 - `go run _cmd/version.go -bump` — choose patch/minor/major (Enter = patch)
 - `go run _cmd/version.go 1.2.3` — set a version; no argument re-syncs; `-print` prints it
+- `go run _cmd/version.go -auto` — raise the patch only if `v<version>` is already tagged (used by `local:deploy`)
 
 What the app **shows** (beside the tabs, and in the startup log) is baked in at build
 time by `_cmd/buildinfo.go` through `-ldflags -X` (`build/<OS>/Taskfile.yml`, read by
@@ -123,6 +124,7 @@ also feeds bindings generation): re-apply this if the OS Taskfiles are regenerat
 ### Local deploy (`wails3 task local:deploy`)
 There is no CI build; a personal, **untracked** `Taskfile.local.yml` (in `.gitignore`,
 included from `Taskfile.yml` with `optional: true`) provides `local:deploy`, which
+raises the patch if the current version is already tagged (`go run _cmd/version.go -auto`),
 stops a running koba, syncs the version (`go run _cmd/version.go`), runs
 `common:update:build-assets`, builds, commits **only** the build-info files (listed in
 `BUILD_INFO_FILES`) when they changed, tags HEAD `v<version>` if that tag does not exist

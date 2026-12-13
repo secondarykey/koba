@@ -9,7 +9,9 @@ Notes:
 - Build info is committed after it is regenerated; otherwise the next git operation would throw the regenerated assets away and the repo would be older than the deployed exe.
 - The tag is lightweight, skipped if it already exists, and never pushed. Uncommitted changes end up in the exe but not in the tagged commit, so commit before a deploy you want to keep.
 - `build/` is not committed wholesale: files like `build/Taskfile.yml` are edited by hand.
-- The version comes from `_cmd/version` (see AGENTS.md "Version"), read in the shell as `$(< _cmd/version)`; bump it before deploying.
+- The version comes from `_cmd/version` (see AGENTS.md "Version"), read in the shell as `$(< _cmd/version)`.
+- **The patch is raised automatically** (`bump-version`, `go run _cmd/version.go -auto`): if `v<version>` is already tagged — deployed, and not raised since — the patch goes up by one; otherwise the version stays. Raise a minor or major by hand (`-bump`) before deploying; its tag does not exist yet, so it is not raised again. If the next patch is tagged too, `version` and the tags disagree and the deploy stops for `_cmd/version` to be fixed by hand.
+- Re-deploying the same commit raises the patch again, because the previous deploy tagged it. A failed build leaves the raised version in place, but its tag does not exist yet, so the retry does not raise it twice.
 - From inside the included file, `:common:...` (leading colon) refers to the root Taskfile's namespace.
 
 ```yaml
@@ -41,8 +43,11 @@ vars:
 
 tasks:
   deploy:
-    desc: Build koba and deploy it to DEPLOY_DEST (commits build info, tags v+version).
+    desc: Build koba and deploy it to DEPLOY_DEST (bumps a deployed version, commits build info, tags v+version).
     cmds:
+      # First, so a version that cannot be raised stops the deploy before
+      # anything else happens (koba stopped, assets regenerated).
+      - task: bump-version
       # A running exe cannot be overwritten. Not running is normal, and
       # Get-Process then makes powershell exit 1, hence ignore_error.
       - cmd: powershell -NoProfile -Command "Get-Process {{.APP_NAME}} -ErrorAction SilentlyContinue | Stop-Process -Force"
@@ -63,6 +68,14 @@ tasks:
       - go run _cmd/version.go
       # Leading colon: resolved from the root Taskfile, not the local namespace.
       - task: :common:update:build-assets
+
+  # The current version already tagged means it was deployed and not raised
+  # since: raise the patch. Untagged, nothing changes. Only deploy calls this,
+  # so local:build-info on its own never moves the version.
+  bump-version:
+    internal: true
+    cmds:
+      - go run _cmd/version.go -auto
 
   commit-build-info:
     internal: true
