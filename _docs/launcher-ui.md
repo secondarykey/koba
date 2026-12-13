@@ -32,6 +32,11 @@ How the launcher window behaves as a whole: the tabs, the Apps category panel, F
   shortcuts (sub-dirs are categories, not grid items). `.lnk` extensions are hidden.
 - **Files navigation.** Double-clicking a sub-directory descends into it; a breadcrumb
   trail navigates back up. Files open in their default app.
+- **Refresh.** A button left of hide (and `F5`, which must also be kept from WebView2,
+  where it reloads the page) relists the grid and the categories after
+  `KobaService.Refresh` has emptied the icon cache — the way to pick up a shortcut's
+  target that changed its icon, or anything changed on disk behind koba's back. `F5`
+  is ignored while typing in a field (a rename would lose its item).
 - **Version beside the tabs.** The bar shows `Koba <version>` (`KobaService.Version`,
   e.g. `0.1.3+DEV` / `0.1.3+Local`; see AGENTS.md "Version") in the space beside the
   tabs. That is the space the Files breadcrumbs use, so it gives way to them while a
