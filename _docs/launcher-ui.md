@@ -52,12 +52,15 @@ How the launcher window behaves as a whole: the tabs, the Apps category panel, F
   included, since Dock comes and goes); the grid handler ignores any arrow
   pressed with a modifier so the two never both act.
 - **Tray + window.** Starts hidden in the system tray; the hotkey toggles
-  show/hide globally; the ✕ button and window-close both hide to the tray (only the
+  show/hide globally; window-close hides to the tray (only the
   tray **Exit** quits). On Windows the launcher is **kept off the taskbar and out of
   Alt+Tab** (`HiddenOnTaskbar`, i.e. `WS_EX_TOOLWINDOW`) — the tray is its only home.
   That holds only while nothing **minimises** it: a minimised tool window shrinks to a
   stub over the Start button with no taskbar button to restore it from, so any future
   "minimise" control must hide instead. The settings window keeps its taskbar button.
+  The tool-window style also makes the DWM frame that frameless windows keep draw a
+  caption ✕ in the top-right corner, so the launcher is created with
+  `CloseButtonState: ButtonHidden` (drops `WS_SYSMENU`) and has **no native ✕**.
   **`Escape` hides too**, from any mode or tab — but it is the
   *last* thing Escape can mean, so anything on screen that Escape dismisses claims it
   first (context menu, the Dock's tab menu, rename, prompt, a pending cut/copy, a
