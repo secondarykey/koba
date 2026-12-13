@@ -32,6 +32,10 @@ How the launcher window behaves as a whole: the tabs, the Apps category panel, F
   shortcuts (sub-dirs are categories, not grid items). `.lnk` extensions are hidden.
 - **Files navigation.** Double-clicking a sub-directory descends into it; a breadcrumb
   trail navigates back up. Files open in their default app.
+- **Version beside the tabs.** The bar shows `Koba <version>` (`KobaService.Version`,
+  e.g. `0.1.3+DEV` / `0.1.3+Local`; see AGENTS.md "Version") in the space beside the
+  tabs. That is the space the Files breadcrumbs use, so it gives way to them while a
+  sub-directory is open, and returns at the Files root.
 - **Activation.** Double-click **or** keyboard `Enter` opens/launches; **Settings can
   make it a single click** (`activation`, default `double`). Whichever is chosen, only
   an **unmodified left click** ever opens anything: right-click fires `contextmenu`

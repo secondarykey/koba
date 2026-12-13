@@ -108,6 +108,18 @@ Run from the repo root:
 - `go run _cmd/version.go -bump` — choose patch/minor/major (Enter = patch)
 - `go run _cmd/version.go 1.2.3` — set a version; no argument re-syncs; `-print` prints it
 
+What the app **shows** (beside the tabs, and in the startup log) is baked in at build
+time by `_cmd/buildinfo.go` through `-ldflags -X` (`build/<OS>/Taskfile.yml`, read by
+`version.go`). A build made here is work towards the next release, so it shows the
+next version with a label — the patch after `_cmd/version` once `v<version>` is tagged,
+otherwise `_cmd/version` itself:
+- `wails3 dev` → `0.1.3+DEV`; `wails3 build LOCAL=true` (`local:deploy`) → `0.1.3+Local`
+- a plain `wails3 build` → `0.1.2` (only the commit is embedded, for the log)
+
+`_cmd/version` is never changed by this. Anything that compares versions must drop the
+`+…` part first. The release `-ldflags` live in `LDFLAGS`, not `BUILD_FLAGS` (which
+also feeds bindings generation): re-apply this if the OS Taskfiles are regenerated.
+
 ### Local deploy (`wails3 task local:deploy`)
 There is no CI build; a personal, **untracked** `Taskfile.local.yml` (in `.gitignore`,
 included from `Taskfile.yml` with `optional: true`) provides `local:deploy`, which

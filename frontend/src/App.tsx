@@ -125,6 +125,8 @@ function App() {
 
   // Whether the Dock tab is offered at all — the setting, not the tab in use.
   const [dockTab, setDockTab] = useState<boolean>(false)
+  // The version shown beside the tabs (0.1.3+DEV / 0.1.3+Local / 0.1.2).
+  const [version, setVersion] = useState<string>('')
   // Whether Files remembers a window size of its own instead of sharing Apps'.
   const [separateSizes, setSeparateSizes] = useState<boolean>(false)
   const [activation, setActivation] = useState<Activation>('double')
@@ -275,6 +277,11 @@ function App() {
       reloadRef.current()
     })
     return () => { off() }
+  }, [])
+
+  // The version is fixed for the life of the process: read it once.
+  useEffect(() => {
+    KobaService.Version().then(setVersion).catch(() => {})
   }, [])
 
   // Whether Dock is offered as a tab. Nothing but the tab strip depends on the
@@ -1430,6 +1437,11 @@ function App() {
             {t}
           </button>
         ))}
+        {/* The version takes the space beside the tabs only while nothing else
+            wants it: the breadcrumbs of a Files sub-directory replace it. */}
+        {!inSubdir && version && (
+          <span className="version">Koba {version}</span>
+        )}
         {/* Files breadcrumbs live in the bar, using the space beside the tabs. */}
         {inSubdir && (
           <div className="crumbs">

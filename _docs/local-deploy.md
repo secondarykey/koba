@@ -48,7 +48,8 @@ tasks:
       - cmd: powershell -NoProfile -Command "Get-Process {{.APP_NAME}} -ErrorAction SilentlyContinue | Stop-Process -Force"
         ignore_error: true
       - task: build-info
-      - wails3 build
+      # LOCAL=true shows the version as <next>+Local (build/windows/Taskfile.yml).
+      - wails3 build LOCAL=true
       - task: commit-build-info
       - task: tag-version
       - powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path '{{.DEPLOY_DEST}}' | Out-Null"

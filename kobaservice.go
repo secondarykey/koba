@@ -154,6 +154,13 @@ func NewKobaService(cfg Config) *KobaService {
 	}
 }
 
+// Version is the version the launcher shows beside its tabs: 0.1.3+DEV /
+// 0.1.3+Local for builds made here, the plain version for a release (see
+// displayVersion).
+func (s *KobaService) Version() string {
+	return displayVersion()
+}
+
 // AlwaysOnTop reports whether the launcher floats above other windows.
 func (s *KobaService) AlwaysOnTop() bool {
 	s.mu.Lock()

@@ -68,6 +68,12 @@ func main() {
 		log.Printf("using the default working directory: %v", err)
 	}
 
+	if buildCommit != "" {
+		log.Printf("koba %s (%s)", displayVersion(), buildCommit)
+	} else {
+		log.Printf("koba %s", displayVersion())
+	}
+
 	koba := NewKobaService(cfg)
 	if err := koba.ensureDirs(); err != nil {
 		log.Fatal(err)
