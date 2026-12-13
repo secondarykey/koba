@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/png"
 	"runtime"
+	"sync"
 	"syscall"
 	"unsafe"
 
@@ -122,6 +123,17 @@ type bitmapinfoheader struct {
 	biClrImportant  uint32
 }
 
+// shellMu lets one thread at a time ask the shell for an icon. The system
+// image list is shared by the whole process, and when two threads resolve
+// shortcuts at once the shell hands back artwork with the shortcut arrow
+// baked in — for whichever items happened to overlap, so the same shortcut
+// came out with the arrow on one start and without it on the next, while its
+// neighbour, built the same way, never showed it. koba does overlap: each
+// listing call runs on its own goroutine, and the prefetch walk runs beside
+// them. Extracting every Apps shortcut on parallel goroutines reproduced the
+// arrow on most of them; the same run one at a time, on none.
+var shellMu sync.Mutex
+
 // iconForFile returns the file's associated icon as a PNG data URL of size x
 // size pixels, suitable for use directly in an <img src>. size is in *device*
 // pixels, so a caller drawing at 48 CSS px on a 150% display should ask for 72.
@@ -140,7 +152,9 @@ func iconForFile(path string, size int) (string, error) {
 		defer windows.CoUninitialize()
 	}
 
+	shellMu.Lock()
 	hIcon, err := shellIcon(path, size)
+	shellMu.Unlock()
 	if err != nil {
 		return "", err
 	}
