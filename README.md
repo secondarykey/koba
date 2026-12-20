@@ -277,3 +277,10 @@ CI でのビルドはありません。`Taskfile.local.yml`（git 管理外）�
 `wails3 task local:deploy` で、バージョンの反映 → ビルド → ビルド情報のコミット →
 `v<バージョン>` タグ → 常用場所へのコピーまでを 1 コマンドで行えます。
 テンプレートは [`_docs/local-deploy.md`](_docs/local-deploy.md) にあります。
+
+## ライセンス
+
+koba は [MIT License](LICENSE) で公開しています。
+
+ビルドしたアプリには Wails・React・Go 標準ライブラリなどのサードパーティ製ソフトウェアが
+含まれます。一覧と各ライセンス本文は [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にあります。

@@ -21,3 +21,21 @@ Editing `build/config.yml`, regenerating build assets, and which name Windows sh
   copying the exe to a fresh path is the quick way to check what it really says.
   `appName` in `config.go` is unrelated and must stay `koba`: it names
   `%APPDATA%\koba`, and renaming it would orphan every user's config.
+
+## License and third-party notices
+
+The project is MIT (`LICENSE`). `THIRD_PARTY_NOTICES.md` lists what the **built app**
+contains, not what the repo uses to build it: the Go modules that `go list -deps`
+reports for the Windows, Linux, macOS and server-mode builds, the npm packages that
+end up in the Vite bundle (`react`, `react-dom`, `scheduler`, `@wailsio/runtime` —
+`loose-envify`/`js-tokens` are install-time only), the assets in `frontend/public/`
+(they are copied to `dist/` and embedded), and the code Wails carries under its own
+`internal/` and `pkg/` that came from other projects. The license texts are copied
+verbatim from the module cache and `node_modules`.
+
+Update it when a dependency is added, removed or bumped (the version column), or a
+file is added to `frontend/public/`. To see what a build pulls in:
+
+    GOOS=windows go list -deps -f '{{if .Module}}{{.Module.Path}} {{.Module.Version}}{{end}}' . | sort -u
+    GOOS=windows go list -tags server,production -deps -f '{{if .Module}}{{.Module.Path}} {{.Module.Version}}{{end}}' . | sort -u
+    cd frontend && npm ls --omit=dev --all

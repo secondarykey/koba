@@ -46,7 +46,7 @@ headless HTTP server (no native GUI).
 | [`_docs/windows-integration.md`](_docs/windows-integration.md) | Single instance (and the dev-mode "launcher appears on its own" trap), global hotkey, Start with Windows |
 | [`_docs/touch-drag.md`](_docs/touch-drag.md) | `touchdrag.ts` — moving the window with a finger |
 | [`_docs/architecture.md`](_docs/architecture.md) | Long-form notes per source file (`main.go`, `kobaservice.go`, `config.go`, …, `App.tsx`) |
-| [`_docs/build.md`](_docs/build.md) | `build/config.yml`, regenerating build assets, which name Windows shows where |
+| [`_docs/build.md`](_docs/build.md) | `build/config.yml`, regenerating build assets, which name Windows shows where, keeping `THIRD_PARTY_NOTICES.md` current |
 
 When behaviour changes, update the page that describes it (and this file only if the
 overview or an invariant below changes).
