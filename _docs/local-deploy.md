@@ -1,121 +1,63 @@
-# Local deploy
+# Install and deploy (`_cmd/build.go`)
 
-`Taskfile.local.yml` is personal and not in git (it holds a machine-specific destination), so this page keeps the template. Copy it to the repo root as `Taskfile.local.yml` and adjust `DEPLOY_DEST`; `Taskfile.yml` already includes it with `optional: true`.
+koba has no CI build. Releases are made on this machine with `_cmd/build.go`, which
+replaced `_cmd/version.go`, `_cmd/buildinfo.go` and the personal `Taskfile.local.yml`
+(`local:deploy` / `local:install` / `local:build-info`). The script follows the wails3
+skill's standard; the repository-specific part is the ★ block at its top.
 
-Notes:
+## Commands
 
-- **`local:install`** only builds (`wails3 build LOCAL=true`) and copies — no version bump, no build-info sync, no commit, no tag. Use it to try a change in the installed place, or to re-copy after a deploy whose copy failed (re-running `deploy` on the same commit would raise the patch again). Both end in `copy-bin`, which stops koba only once the build has succeeded.
-- Stopping koba uses `ignore_error: true`: when koba is not running, `Get-Process` makes `powershell` exit 1, and without it the whole deploy would fail.
-- The commit is path-limited (`git commit -- <files>`), so staged or unstaged work elsewhere is never swept in. It runs after the build, so a failed build commits nothing.
-- Build info is committed after it is regenerated; otherwise the next git operation would throw the regenerated assets away and the repo would be older than the deployed exe.
-- The tag is lightweight, skipped if it already exists, and never pushed. Uncommitted changes end up in the exe but not in the tagged commit, so commit before a deploy you want to keep.
-- `build/` is not committed wholesale: files like `build/Taskfile.yml` are edited by hand.
-- The version comes from `_cmd/version` (see AGENTS.md "Version"), read in the shell as `$(< _cmd/version)`.
-- **The patch is raised automatically** (`bump-version`, `go run _cmd/version.go -auto`): if `v<version>` is already tagged — deployed, and not raised since — the patch goes up by one; otherwise the version stays. Raise a minor or major by hand (`-bump`) before deploying; its tag does not exist yet, so it is not raised again. If the next patch is tagged too, `version` and the tags disagree and the deploy stops for `_cmd/version` to be fixed by hand.
-- Re-deploying the same commit raises the patch again, because the previous deploy tagged it. A failed build leaves the raised version in place, but its tag does not exist yet, so the retry does not raise it twice.
-- From inside the included file, `:common:...` (leading colon) refers to the root Taskfile's namespace.
+| Command | Bumps | Commits | Builds | Copies | Tags |
+|---|---|---|---|---|---|
+| `versionup [minor\|major\|X.Y.Z]` | yes | build info only | — | — | no |
+| `sync` | — | — | — | — | — |
+| `install [-dest dir]` | — | — | `LOCAL=true` (`next+Local`) | yes | — |
+| `deploy [minor\|major\|X.Y.Z] [-dest dir]` | yes | build info only | plain (`version`) | yes | `v<version>`, last |
+| `dist` | — | — | plain | zip in `dist/` | — |
 
-```yaml
-version: '3'
+All are `go run ./_cmd/build.go <command>`.
 
-# Personal deploy task (not in git). See AGENTS.md "Local deploy".
-# koba has no CI build, so this is what propagates the build info, builds,
-# commits the regenerated assets, tags the version and copies bin/ into place.
+- **`install`** tries a change in the installed place. Nothing in git changes (the
+  build's npm install may still rewrite `package-lock.json`).
+- **`deploy`** is the release. Without an argument it raises the patch only when
+  `v<version>` is already tagged, so a minor raised earlier with `versionup minor` is
+  deployed as is.
 
-vars:
-  DEPLOY_DEST: '{{.DEPLOY_DEST | default "D:/Program Files/koba"}}'
-  # Tracked files that the version sync, update build-assets and the build's
-  # npm install rewrite. Listed explicitly so the commit never picks up
-  # hand-edited files under build/ or unrelated work.
-  BUILD_INFO_FILES: >-
-    _cmd/version
-    frontend/package.json
-    frontend/package-lock.json
-    build/config.yml
-    build/darwin/Info.plist
-    build/darwin/Info.dev.plist
-    build/darwin/icons.icns
-    build/linux/desktop
-    build/linux/nfpm/nfpm.yaml
-    build/windows/info.json
-    build/windows/icon.ico
-    build/windows/nsis/wails_tools.nsh
-    build/windows/wails.exe.manifest
+## `_cmd/local.env`
 
-tasks:
-  deploy:
-    desc: Build koba and deploy it to DEPLOY_DEST (bumps a deployed version, commits build info, tags v+version).
-    cmds:
-      # First, so a version that cannot be raised stops the deploy before
-      # anything else happens (assets regenerated, files committed).
-      - task: bump-version
-      - task: build-info
-      # LOCAL=true shows the version as <next>+Local (build/windows/Taskfile.yml).
-      - wails3 build LOCAL=true
-      - task: commit-build-info
-      - task: tag-version
-      - task: copy-bin
+Untracked (`.gitignore`). One `KEY=VALUE` per line; paths need no quotes and may use `/`.
 
-  install:
-    desc: Build koba and copy it to DEPLOY_DEST (no version bump, no commit, no tag).
-    cmds:
-      # Builds whatever version build/config.yml holds now. If the build's npm
-      # install changes package-lock.json, that change is left in the tree.
-      - wails3 build LOCAL=true
-      - task: copy-bin
-
-  # The last step of deploy and install: stop a running koba and copy bin/*
-  # into DEPLOY_DEST. Stopping waits until the build has succeeded, so a
-  # failed build leaves the running koba alone.
-  copy-bin:
-    internal: true
-    preconditions:
-      - sh: test -n "$(ls bin 2>/dev/null)"
-        msg: "bin/ is empty: wails3 build produced nothing"
-    cmds:
-      # A running exe cannot be overwritten. Not running is normal, and
-      # Get-Process then makes powershell exit 1, hence ignore_error.
-      - cmd: powershell -NoProfile -Command "Get-Process {{.APP_NAME}} -ErrorAction SilentlyContinue | Stop-Process -Force"
-        ignore_error: true
-      - powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path '{{.DEPLOY_DEST}}' | Out-Null"
-      - powershell -NoProfile -Command "Copy-Item -Path bin/* -Destination '{{.DEPLOY_DEST}}' -Recurse -Force"
-
-  build-info:
-    desc: Propagate _cmd/version and build/config.yml into the build assets.
-    cmds:
-      # _cmd/version is the single source; this copies it into config.yml and
-      # package.json before the assets are generated from config.yml.
-      - go run _cmd/version.go
-      # Leading colon: resolved from the root Taskfile, not the local namespace.
-      - task: :common:update:build-assets
-
-  # The current version already tagged means it was deployed and not raised
-  # since: raise the patch. Untagged, nothing changes. Only deploy calls this,
-  # so local:build-info on its own never moves the version.
-  bump-version:
-    internal: true
-    cmds:
-      - go run _cmd/version.go -auto
-
-  commit-build-info:
-    internal: true
-    cmds:
-      - |
-        if git diff --quiet HEAD -- {{.BUILD_INFO_FILES}}; then
-          echo "build info: no changes"
-        else
-          git commit -m "chore: record the build info for Koba $(< _cmd/version)" -m "Glory to mankind." -- {{.BUILD_INFO_FILES}}
-        fi
-
-  # Never moves an existing tag, never pushes.
-  tag-version:
-    internal: true
-    cmds:
-      - |
-        tag="v$(< _cmd/version)"
-        if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-          echo "tag $tag already exists at $(git rev-parse --short "$tag^{commit}")"
-        else
-          git tag "$tag" && echo "tagged $tag at $(git rev-parse --short HEAD)"
-        fi
 ```
+DEPLOY_DEST=D:/Program Files/koba
+```
+
+`-dest` beats `DEPLOY_DEST_KOBA`, which beats `DEPLOY_DEST`. Without any of them,
+`install` and `deploy` stop before building and say where to write it. A worktree reads
+the main checkout's file when it has none.
+
+## Why it is shaped this way
+
+- **The tag comes last.** The next version is computed from the tags ("tagged means
+  released, so take the next patch"). Tagging right after the bump would make every
+  later `install` embed one version too far (`0.2.2+Local` for an untagged `0.2.1`),
+  and a failed build would leave a tag on a version that was never installed.
+  `deploy` tags only after the build and the copy, so after a failure a plain
+  `deploy` retries the same version.
+- **`deploy` builds without the `+Local` label.** It is the release, and its exe should
+  say exactly what the tag says. `install` is the one that shows `next+Local`.
+- **`deploy` refuses uncommitted changes**, so the tagged commit is what was built.
+- **Only the build-info files are committed** (`git commit -- <paths>`, the list in
+  `buildInfoFiles` plus `_cmd/version`), so other work in progress is never swept in.
+  Files under `build/` that `update build-assets` rewrites but are not build info
+  (`build/Taskfile.yml`, which is edited by hand) are restored.
+- **Not in a worktree** (`worktreeBuild = false`): `wails3 build` runs `npm install`,
+  which replaces a `frontend/node_modules` junction with a real directory.
+- **A running koba is stopped** (`taskkill /F /IM koba.exe`) only after the build
+  succeeded, because a running exe cannot be overwritten. Not running is not an error.
+- **The tag is never pushed.** Push tags yourself (`git push --tags`) if the repository
+  is published; nothing runs on them.
+
+## Moving from `Taskfile.local.yml`
+
+Put its `DEPLOY_DEST` into `_cmd/local.env` (in the main checkout), then delete
+`Taskfile.local.yml`; `Taskfile.yml` no longer includes it.

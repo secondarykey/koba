@@ -6,12 +6,12 @@ import (
 )
 
 // version is _cmd/version, the single source of koba's version (see
-// _cmd/version.go, which propagates it into the build assets).
+// _cmd/build.go, whose versionup and sync propagate it into the build assets).
 //
 //go:embed _cmd/version
 var version string
 
-// Set at build time by _cmd/buildinfo.go through -ldflags -X
+// Set at build time by `_cmd/build.go ldflags` through -ldflags -X
 // (build/<OS>/Taskfile.yml). A release build leaves buildVersion and
 // buildLabel empty. -X only reaches plain string variables, so the embedded
 // version above is never overwritten: the next version arrives separately.

@@ -57,13 +57,15 @@ tasks:
       - cmd: rm -f *.syso
         platforms: [linux, darwin]
     vars:
-      # The version, label and commit baked in at build time (_cmd/buildinfo.go,
+      # The version, label and commit baked in at build time (_cmd/build.go ldflags,
       # read by version.go): wails3 dev shows the next version +DEV,
       # `wails3 build LOCAL=true` the next version +Local and the commit, and a
-      # plain build only the commit. Kept out of BUILD_FLAGS, which also reaches
-      # bindings generation and would regenerate them on every commit.
+      # plain build only the commit. GOOS= GOARCH= keep build.go itself a native
+      # program when cross-compiling (env: below would reach go run too).
+      # Kept out of BUILD_FLAGS, which also reaches bindings generation and
+      # would regenerate them on every commit.
       BUILD_INFO:
-        sh: 'cd "$(git rev-parse --show-toplevel)" && go run ./_cmd/buildinfo.go {{if eq .DEV "true"}}-next -label DEV{{else if eq (.LOCAL | default "") "true"}}-next -label Local -commit{{else}}-commit{{end}}'
+        sh: 'cd "$(git rev-parse --show-toplevel)" && GOOS= GOARCH= go run ./_cmd/build.go ldflags {{if eq .DEV "true"}}-next -label DEV{{else if eq (.LOCAL | default "") "true"}}-next -label Local -commit{{else}}-commit{{end}}'
       BUILD_FLAGS: '{{if eq .DEV "true"}}{{if or .EXTRA_TAGS (eq .OBFUSCATED "true")}}-tags {{if eq .OBFUSCATED "true"}}wails_obfuscated{{if .EXTRA_TAGS}},{{end}}{{end}}{{.EXTRA_TAGS}} {{end}}-buildvcs=false -gcflags=all="-l"{{else}}-tags production{{if eq .OBFUSCATED "true"}},wails_obfuscated{{end}}{{if .EXTRA_TAGS}},{{.EXTRA_TAGS}}{{end}} -trimpath -buildvcs=false{{end}}'
       # The release -ldflags moved here from BUILD_FLAGS: go build keeps only the
       # last -ldflags it is given, so they must be passed once, together.
