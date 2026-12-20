@@ -47,6 +47,7 @@ headless HTTP server (no native GUI).
 | [`_docs/touch-drag.md`](_docs/touch-drag.md) | `touchdrag.ts` — moving the window with a finger |
 | [`_docs/architecture.md`](_docs/architecture.md) | Long-form notes per source file (`main.go`, `kobaservice.go`, `config.go`, …, `App.tsx`) |
 | [`_docs/build.md`](_docs/build.md) | `build/config.yml`, regenerating build assets, which name Windows shows where, keeping `THIRD_PARTY_NOTICES.md` current |
+| [`_docs/local-deploy.md`](_docs/local-deploy.md) | `_cmd/build.go`: `install` / `deploy`, `_cmd/local.env`, why tags come last |
 
 When behaviour changes, update the page that describes it (and this file only if the
 overview or an invariant below changes).
@@ -99,40 +100,46 @@ Frontend-only (run inside `frontend/`):
 There is **no test suite** in this repo currently and no linter beyond `tsc` type-checking
 (triggered by `npm run build`). `*_test.go` files are excluded from dev-mode watching.
 
-### Version
-**`_cmd/version`** (one line, `x.y.z`) is the single source of the app version.
-`_cmd/version.go` copies it into `build/config.yml` (`info.version`) and
-`frontend/package.json`; the platform files follow from `config.yml` via
-`common:update:build-assets`, and `package-lock.json` via npm. Never edit the copies.
-Run from the repo root:
-- `go run _cmd/version.go -bump` — choose patch/minor/major (Enter = patch)
-- `go run _cmd/version.go 1.2.3` — set a version; no argument re-syncs; `-print` prints it
-- `go run _cmd/version.go -auto` — raise the patch only if `v<version>` is already tagged (used by `local:deploy`)
+### Version, install and deploy (`_cmd/build.go`)
+Bumping the version, propagating it, installing and packaging all go through one
+script, `_cmd/build.go` (`//go:build ignore`, standard library only; it follows the
+wails3 skill's standard). Run from anywhere in the repo — it moves to the root:
+- `go run ./_cmd/build.go version -all` — current version, whether it is tagged, where `versionup` goes
+- `go run ./_cmd/build.go versionup` — patch +1 if `v<version>` is tagged (else keep it; `minor` / `major` / `1.2.3` also work), propagate, commit **only** the build-info files. No tag
+- `go run ./_cmd/build.go sync` — propagate without bumping (no commit); `check` verifies the copies
+- `go run ./_cmd/build.go install` — `wails3 build LOCAL=true`, stop a running koba, copy `bin/*` (no bump, commit or tag; `-dest <dir>` overrides)
+- `go run ./_cmd/build.go deploy` — the release (there is no CI, `ciTags = false`): `versionup`, plain `wails3 build`, copy, then tag `v<version>` (lightweight, never pushed). It refuses uncommitted changes, and a failure leaves no tag, so re-running retries the same version
+- `go run ./_cmd/build.go dist` — `dist/koba-<version>_<os>_<arch>.zip` with `bin/*`, `LICENSE` and `THIRD_PARTY_NOTICES.md`
+- `go run ./_cmd/build.go audit` — `npm audit fix`, committing only `package.json` and the lock
+
+**`_cmd/version`** (one line, `x.y.z`) is the single source. `versionup`/`sync` copy it
+into `build/config.yml` and `frontend/package.json` (and the two version lines of
+`package-lock.json`), then run `wails3 update build-assets -name koba -binaryname koba`
+for the platform files. Never edit the copies. `-name` stays the identifier `koba`: NSIS
+names the installed exe after it; the display name "Koba" is `productName`.
+
+The copy destination is personal: `_cmd/local.env` (untracked, `.gitignore`), one
+`KEY=VALUE` per line, e.g. `DEPLOY_DEST=D:/Program Files/koba` (no quotes needed). A
+worktree falls back to the main checkout's file. `install`, `deploy`, `dist` and
+`audit` refuse to run in a worktree (`worktreeBuild = false`), because `wails3 build`'s
+npm install replaces a `node_modules` junction with a real directory. If a build
+rewrote `package-lock.json`, `versionup` and `audit` stop: commit it if intended,
+otherwise `git checkout -- frontend/package-lock.json`. See
+[`_docs/local-deploy.md`](_docs/local-deploy.md).
 
 What the app **shows** (beside the tabs, and in the startup log) is baked in at build
-time by `_cmd/buildinfo.go` through `-ldflags -X` (`build/<OS>/Taskfile.yml`, read by
-`version.go`). A build made here is work towards the next release, so it shows the
-next version with a label — the patch after `_cmd/version` once `v<version>` is tagged,
-otherwise `_cmd/version` itself:
-- `wails3 dev` → `0.1.3+DEV`; `wails3 build LOCAL=true` (`local:deploy`) → `0.1.3+Local`
-- a plain `wails3 build` → `0.1.2` (only the commit is embedded, for the log)
+time by `go run ./_cmd/build.go ldflags` through `-ldflags -X` (`build/<OS>/Taskfile.yml`,
+read by `version.go`). A build made here is work towards the next release, so it shows
+the next version with a label — the patch after `_cmd/version` once `v<version>` is
+tagged, otherwise `_cmd/version` itself:
+- `wails3 dev` → `0.1.3+DEV`; `wails3 build LOCAL=true` (`build.go install`) → `0.1.3+Local`
+- a plain `wails3 build` (`build.go deploy` / `dist`) → `0.1.2` (only the commit is embedded, for the log)
 
 `_cmd/version` is never changed by this. Anything that compares versions must drop the
 `+…` part first. The release `-ldflags` live in `LDFLAGS`, not `BUILD_FLAGS` (which
-also feeds bindings generation): re-apply this if the OS Taskfiles are regenerated.
-
-### Local deploy (`wails3 task local:deploy`)
-There is no CI build; a personal, **untracked** `Taskfile.local.yml` (in `.gitignore`,
-included from `Taskfile.yml` with `optional: true`) provides `local:deploy`, which
-raises the patch if the current version is already tagged (`go run _cmd/version.go -auto`),
-stops a running koba, syncs the version (`go run _cmd/version.go`), runs
-`common:update:build-assets`, builds, commits **only** the build-info files (listed in
-`BUILD_INFO_FILES`) when they changed, tags HEAD `v<version>` if that tag does not exist
-yet (never moved, never pushed), and copies `bin/*` to `DEPLOY_DEST`. Override the destination with
-`wails3 task local:deploy DEPLOY_DEST="D:/somewhere"`; `local:install` only builds and
-copies (no bump, commit or tag); `local:build-info` only propagates the build info. To set it up on another machine, copy the template in
-[`_docs/local-deploy.md`](_docs/local-deploy.md). Never call `local:*` tasks from
-tracked Taskfiles.
+also feeds bindings generation), and `BUILD_INFO` runs `build.go` with `GOOS= GOARCH=`
+so a cross-compile does not build the script for the target: re-apply both if the OS
+Taskfiles are regenerated.
 
 ⚠️ If the launcher shows itself on start during `wails3 dev` (typically right after a
 merge), an orphaned koba survived a restart: `taskkill /IM koba.exe /F`, then restart

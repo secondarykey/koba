@@ -13,4 +13,5 @@ build/docker
 .*
 !.gitignore
 !.github
-Taskfile.local.yml
+_cmd/local.env
+/dist/

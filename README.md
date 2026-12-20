@@ -264,19 +264,23 @@ Apps のカテゴリや Files のサブフォルダまで辿るので、最初�
 
 ### バージョン
 
-バージョンは `_cmd/version`（1 行）だけが正で、`build/config.yml` と
-`frontend/package.json` へは `go run _cmd/version.go` が反映します（リポジトリのルートで実行）。
+バージョンは `_cmd/version`（1 行）だけが正です。版上げ・反映・インストール・配布物づくりは
+`_cmd/build.go` 1 本で行います。
 
-- `go run _cmd/version.go -bump` — patch / minor / major を選んで上げる（Enter で patch）
-- `go run _cmd/version.go 1.2.3` — 指定のバージョンにする
-- `go run _cmd/version.go -print` — 表示するだけ
+- `go run ./_cmd/build.go version -all` — 今の版と、タグの有無、上がる先を表示する
+- `go run ./_cmd/build.go versionup` — 版を上げ（`minor` / `major` / `1.2.3` も指定可）、
+  `build/config.yml` などへ反映して、そのファイルだけをコミットする
+- `go run ./_cmd/build.go dist` — 配布用の zip を `dist/` に作る（`LICENSE` と `THIRD_PARTY_NOTICES.md` を同梱）
 
 ### ローカルデプロイ
 
-CI でのビルドはありません。`Taskfile.local.yml`（git 管理外）を置くと
-`wails3 task local:deploy` で、バージョンの反映 → ビルド → ビルド情報のコミット →
-`v<バージョン>` タグ → 常用場所へのコピーまでを 1 コマンドで行えます。
-テンプレートは [`_docs/local-deploy.md`](_docs/local-deploy.md) にあります。
+CI でのビルドはありません。コピー先を `_cmd/local.env`（git 管理外）に
+`DEPLOY_DEST=D:/Program Files/koba` のように書いておくと、次の 1 コマンドで行えます。
+
+- `go run ./_cmd/build.go deploy` — 版上げ → ビルド情報のコミット → ビルド → コピー → `v<バージョン>` タグ
+- `go run ./_cmd/build.go install` — ビルドしてコピーするだけ（版・コミット・タグは変えない）
+
+詳しくは [`_docs/local-deploy.md`](_docs/local-deploy.md) にあります。
 
 ## ライセンス
 
