@@ -68,6 +68,12 @@ func main() {
 		log.Printf("using the default working directory: %v", err)
 	}
 
+	if buildCommit != "" {
+		log.Printf("koba %s (%s)", displayVersion(), buildCommit)
+	} else {
+		log.Printf("koba %s", displayVersion())
+	}
+
 	koba := NewKobaService(cfg)
 	if err := koba.ensureDirs(); err != nil {
 		log.Fatal(err)
@@ -138,6 +144,11 @@ func main() {
 		Windows: application.WindowsWindow{
 			HiddenOnTaskbar: true,
 		},
+		// Frameless still keeps the DWM frame (shadow, rounded corners), and with
+		// WS_EX_TOOLWINDOW that frame draws a caption ✕ in the top-right corner.
+		// Hiding the close button drops WS_SYSMENU, which removes it; the
+		// launcher is hidden with Escape, the hotkey or the tray instead.
+		CloseButtonState: application.ButtonHidden,
 		// Transparent window: the frontend paints its own translucent backdrop
 		// so the desktop shows through. The background colour is fully clear.
 		BackgroundType:   application.BackgroundTypeTransparent,

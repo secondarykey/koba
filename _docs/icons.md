@@ -49,11 +49,22 @@ Icon size (drawn) versus icon resolution (extracted), the background prefetch, t
   shortcut, which rewrites the `.lnk` — is noticed and re-extracted. It does *not*
   follow a shortcut to its target, so an `.exe` that changed its own icon while the
   `.lnk` was left alone still shows the old one: resolving every `.lnk` on every
-  listing is a COM call per item, which is the reason this cache exists. Renaming,
+  listing is a COM call per item, which is the reason this cache exists. For that
+  case there is **Refresh** (the button beside hide, or `F5`): `KobaService.Refresh`
+  empties the whole cache, every resolution, and restarts the prefetch walk, and the
+  frontend lists the grid and the categories again. Renaming,
   moving or deleting calls **`forget`**, which drops the entries for those paths *and
   anything under them* — a folder takes its contents with it. Without that the old
   paths would sit in the map for the life of the process, and a reused name would be
   answered from a stale entry.
+- **One shell call at a time.** `iconForFile` holds `shellMu` around the shell part of
+  an extraction. The system image list is shared by the process, and shortcuts
+  resolved on two threads at once can come back with the **shortcut arrow baked into
+  the artwork** — koba overlaps them, since every listing call runs on its own
+  goroutine beside the prefetch walk. It showed as one shortcut (ADView Editor) wearing
+  the arrow on every start while an identical neighbour did not; extracting the whole
+  Apps folder on parallel goroutines put it on 37 of 46 items, and none once serialised.
+  Do not parallelise extraction to make it faster.
 - `icon_windows.go` / `shell_windows.go` — Windows implementations (build tag
   `//go:build windows`). Icons are rasterised to a PNG **data URL**, at the size
   `iconPixels()` asks for — the icon-resolution setting, which is always one of the

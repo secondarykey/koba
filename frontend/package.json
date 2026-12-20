@@ -1,7 +1,8 @@
 {
   "name": "koba-frontend",
   "private": true,
-  "version": "0.1.3",
+  "license": "MIT",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,7 +11,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@wailsio/runtime": "latest",
+    "@wailsio/runtime": "3.0.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
   },

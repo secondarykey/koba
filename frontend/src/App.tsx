@@ -125,6 +125,8 @@ function App() {
 
   // Whether the Dock tab is offered at all — the setting, not the tab in use.
   const [dockTab, setDockTab] = useState<boolean>(false)
+  // The version shown beside the tabs (0.1.3+DEV / 0.1.3+Local / 0.1.2).
+  const [version, setVersion] = useState<string>('')
   // Whether Files remembers a window size of its own instead of sharing Apps'.
   const [separateSizes, setSeparateSizes] = useState<boolean>(false)
   const [activation, setActivation] = useState<Activation>('double')
@@ -264,6 +266,43 @@ function App() {
   const reloadRef = useRef(reload)
   reloadRef.current = reload
 
+  // Refresh everything: the backend forgets every icon it has extracted, then
+  // the grid and the category list are listed again, so both the files and
+  // their artwork are read afresh. The button spins until the listing is back.
+  const [refreshing, setRefreshing] = useState(false)
+  const refreshingRef = useRef(false)
+  const refreshAll = useCallback(async () => {
+    if (refreshingRef.current) return
+    refreshingRef.current = true
+    setRefreshing(true)
+    try {
+      await KobaService.Refresh()
+      await Promise.all([load(), loadAppCats()])
+    } catch (err) {
+      setError(String(err))
+    } finally {
+      refreshingRef.current = false
+      setRefreshing(false)
+    }
+  }, [load, loadAppCats])
+  const refreshRef = useRef(refreshAll)
+  refreshRef.current = refreshAll
+
+  // F5 refreshes too — and must not reach WebView2, where it reloads the page.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'F5') return
+      e.preventDefault()
+      // Not while a name is being typed: relisting would pull the item out
+      // from under the rename box.
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return
+      refreshRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   // Grid icon size. The tier drives the tile layout through CSS variables
   // (style.css keys off data-icon-size) and the backend extracts artwork to
   // match, so changing it has to re-list as well as re-style.
@@ -275,6 +314,11 @@ function App() {
       reloadRef.current()
     })
     return () => { off() }
+  }, [])
+
+  // The version is fixed for the life of the process: read it once.
+  useEffect(() => {
+    KobaService.Version().then(setVersion).catch(() => {})
   }, [])
 
   // Whether Dock is offered as a tab. Nothing but the tab strip depends on the
@@ -1430,6 +1474,11 @@ function App() {
             {t}
           </button>
         ))}
+        {/* The version takes the space beside the tabs only while nothing else
+            wants it: the breadcrumbs of a Files sub-directory replace it. */}
+        {!inSubdir && version && (
+          <span className="version">Koba {version}</span>
+        )}
         {/* Files breadcrumbs live in the bar, using the space beside the tabs. */}
         {inSubdir && (
           <div className="crumbs">
@@ -1472,6 +1521,16 @@ function App() {
           <span className="selcount">{selectedCount} selected</span>
         )}
         <div className="nav-spacer" />
+        <button
+          className={`winbtn refreshbtn ${refreshing ? 'is-refreshing' : ''}`}
+          onClick={() => refreshAll()}
+          aria-label="refresh"
+          title="Refresh  (F5)"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M20 11a8 8 0 1 0-2.3 5.7" /><polyline points="20 4 20 11 13 11" />
+          </svg>
+        </button>
         <button className="winbtn hidebtn" onClick={hideWithEffect} aria-label="hide" title="Hide to tray">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <line x1="6" y1="6" x2="18" y2="18" /><line x1="6" y1="18" x2="18" y2="6" />

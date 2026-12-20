@@ -32,6 +32,15 @@ How the launcher window behaves as a whole: the tabs, the Apps category panel, F
   shortcuts (sub-dirs are categories, not grid items). `.lnk` extensions are hidden.
 - **Files navigation.** Double-clicking a sub-directory descends into it; a breadcrumb
   trail navigates back up. Files open in their default app.
+- **Refresh.** A button left of hide (and `F5`, which must also be kept from WebView2,
+  where it reloads the page) relists the grid and the categories after
+  `KobaService.Refresh` has emptied the icon cache — the way to pick up a shortcut's
+  target that changed its icon, or anything changed on disk behind koba's back. `F5`
+  is ignored while typing in a field (a rename would lose its item).
+- **Version beside the tabs.** The bar shows `Koba <version>` (`KobaService.Version`,
+  e.g. `0.1.3+DEV` / `0.1.3+Local`; see AGENTS.md "Version") in the space beside the
+  tabs. That is the space the Files breadcrumbs use, so it gives way to them while a
+  sub-directory is open, and returns at the Files root.
 - **Activation.** Double-click **or** keyboard `Enter` opens/launches; **Settings can
   make it a single click** (`activation`, default `double`). Whichever is chosen, only
   an **unmodified left click** ever opens anything: right-click fires `contextmenu`
@@ -52,12 +61,15 @@ How the launcher window behaves as a whole: the tabs, the Apps category panel, F
   included, since Dock comes and goes); the grid handler ignores any arrow
   pressed with a modifier so the two never both act.
 - **Tray + window.** Starts hidden in the system tray; the hotkey toggles
-  show/hide globally; the ✕ button and window-close both hide to the tray (only the
+  show/hide globally; window-close hides to the tray (only the
   tray **Exit** quits). On Windows the launcher is **kept off the taskbar and out of
   Alt+Tab** (`HiddenOnTaskbar`, i.e. `WS_EX_TOOLWINDOW`) — the tray is its only home.
   That holds only while nothing **minimises** it: a minimised tool window shrinks to a
   stub over the Start button with no taskbar button to restore it from, so any future
   "minimise" control must hide instead. The settings window keeps its taskbar button.
+  The tool-window style also makes the DWM frame that frameless windows keep draw a
+  caption ✕ in the top-right corner, so the launcher is created with
+  `CloseButtonState: ButtonHidden` (drops `WS_SYSMENU`) and has **no native ✕**.
   **`Escape` hides too**, from any mode or tab — but it is the
   *last* thing Escape can mean, so anything on screen that Escape dismisses claims it
   first (context menu, the Dock's tab menu, rename, prompt, a pending cut/copy, a

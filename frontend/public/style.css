@@ -186,6 +186,15 @@ body {
   border-color: rgba(110, 168, 255, 0.4);
 }
 
+/* The refresh button spins while the listing is being read again. */
+.refreshbtn.is-refreshing svg {
+  animation: refresh-spin 0.8s linear infinite;
+}
+
+@keyframes refresh-spin {
+  to { transform: rotate(360deg); }
+}
+
 /* Hide-to-tray button turns red on hover, like a native close button. */
 .hidebtn:hover {
   color: #fff;
@@ -1397,6 +1406,15 @@ body {
 }
 
 /* Selection count, in the bottom bar beside the breadcrumbs. */
+.version {
+  flex-shrink: 0;
+  margin-left: 10px;
+  font-size: 11px;
+  color: var(--muted);
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
 .selcount {
   flex-shrink: 0;
   margin-left: 10px;

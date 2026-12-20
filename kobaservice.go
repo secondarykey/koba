@@ -154,6 +154,13 @@ func NewKobaService(cfg Config) *KobaService {
 	}
 }
 
+// Version is the version the launcher shows beside its tabs: 0.1.3+DEV /
+// 0.1.3+Local for builds made here, the plain version for a release (see
+// displayVersion).
+func (s *KobaService) Version() string {
+	return displayVersion()
+}
+
 // AlwaysOnTop reports whether the launcher floats above other windows.
 func (s *KobaService) AlwaysOnTop() bool {
 	s.mu.Lock()
@@ -804,6 +811,24 @@ func (s *KobaService) SetRoot(path string) (string, error) {
 	return abs, nil
 }
 
+// Refresh forgets every extracted icon, at every resolution, so the next
+// listing asks the shell again; the frontend then reloads what it shows. It is
+// the way out of artwork the stamp cannot see change — a shortcut whose target
+// exe was rebuilt with a new icon while the .lnk itself stayed as it was. The
+// working directory's folders are recreated if they went missing, and the
+// prefetch walk starts over on the empty cache. The use history is kept: it
+// is not something the files can make stale.
+func (s *KobaService) Refresh() error {
+	s.mu.Lock()
+	s.icons = make(map[string]cachedIcon)
+	s.mu.Unlock()
+	if err := s.ensureDirs(); err != nil {
+		return err
+	}
+	s.startPrefetch()
+	return nil
+}
+
 // PickRoot opens the native folder picker starting at the current working
 // directory and returns the chosen path, or "" when the user cancels. Choosing
 // does not apply it — the settings window still has to call SetRoot.
@@ -1331,8 +1356,9 @@ func (s *KobaService) validatePath(path string) error {
 //
 // It does not follow a shortcut to its target: an .exe that changed its own
 // icon while the .lnk stayed untouched still shows the old one until something
-// touches the shortcut. Resolving every .lnk on every listing costs a COM call
-// per item, which is the whole reason this cache exists.
+// touches the shortcut, or Refresh empties the cache. Resolving every .lnk on
+// every listing costs a COM call per item, which is the whole reason this
+// cache exists.
 func (s *KobaService) icon(path string, entry fs.DirEntry) string {
 	size := s.iconPixels()
 	key := iconKey(size, path)
