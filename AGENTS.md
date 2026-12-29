@@ -37,6 +37,7 @@ headless HTTP server (no native GUI).
 ### Where the details are
 | Page | Covers |
 |---|---|
+| [`_docs/usage.md`](_docs/usage.md), [`_docs/customize.md`](_docs/customize.md), [`_docs/development.md`](_docs/development.md) | User-facing pages in Japanese, linked from `README.md`: operations, settings, building. Update them when what a user sees changes |
 | [`_docs/launcher-ui.md`](_docs/launcher-ui.md) | Tabs, category panel, Files navigation, activation (single/double click), keyboard grid, tray + show/hide, `Escape` |
 | [`_docs/dock-and-window.md`](_docs/dock-and-window.md) | The Dock strip (endless row, centring, wheel) and per-layout window size, resize animation and its timing traps |
 | [`_docs/sorting.md`](_docs/sorting.md) | Per-surface sort order, folders-first, Dock's recently-used-first |
