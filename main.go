@@ -176,26 +176,38 @@ func main() {
 
 	// pickExe drives the native "choose an app" dialog for AddShortcut. It
 	// runs on the main thread (the dialog dispatches internally), so it is safe
-	// to call from a service goroutine.
+	// to call from a service goroutine. A press while one is already open counts
+	// as a cancel.
+	var dialogs dialogGuard
 	koba.pickExe = func() (string, error) {
-		return app.Dialog.OpenFile().
+		end, ok := dialogs.begin(win.ID())
+		if !ok {
+			return "", nil
+		}
+		defer end()
+		return dialogPath(app.Dialog.OpenFile().
 			SetTitle("Select an app").
 			CanChooseFiles(true).
 			AddFilter("Apps", "*.exe;*.bat;*.cmd;*.com;*.lnk").
 			AttachToWindow(win).
-			PromptForSingleSelection()
+			PromptForSingleSelection())
 	}
 
 	// pickDir drives the folder picker behind Settings' "Browse…".
 	koba.pickDir = func(current string) (string, error) {
-		return app.Dialog.OpenFile().
+		end, ok := dialogs.begin(settingsWin.ID())
+		if !ok {
+			return "", nil
+		}
+		defer end()
+		return dialogPath(app.Dialog.OpenFile().
 			SetTitle("Select the working directory").
 			CanChooseFiles(false).
 			CanChooseDirectories(true).
 			CanCreateDirectories(true).
 			SetDirectory(current).
 			AttachToWindow(settingsWin).
-			PromptForSingleSelection()
+			PromptForSingleSelection())
 	}
 
 	// Moving the working directory invalidates everything the launcher window

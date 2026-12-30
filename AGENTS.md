@@ -98,7 +98,7 @@ under `build/<os>/` based on `GOOS`.
 Frontend-only (run inside `frontend/`):
 - `npm install`, `npm run dev`, `npm run build` (runs `tsc` then `vite build`).
 
-There is **no test suite** in this repo currently and no linter beyond `tsc` type-checking
+The only tests are in `dialog_test.go` (`go test .`), and there is no linter beyond `tsc` type-checking
 (triggered by `npm run build`). `*_test.go` files are excluded from dev-mode watching.
 
 ### Version, install and deploy (`_cmd/build.go`)
